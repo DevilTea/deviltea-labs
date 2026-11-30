@@ -1,0 +1,86 @@
+/* eslint-disable import/no-duplicates -- separate negative imports verify missing legacy exports */
+import type { Config, EventOf, SignalOf, StateOf } from '@deviltea/tiny-state-machine'
+import { assertValidDefinition, createRuntime, define, getDeclaredStates, getInitialState } from '@deviltea/tiny-state-machine'
+// @ts-expect-error legacy APIs are not exported
+import { createMachine } from '@deviltea/tiny-state-machine'
+import { createRuntime as createFromVue, define as defineFromVue, useRuntime } from '@deviltea/tiny-state-machine-vue'
+// @ts-expect-error legacy adapter is not exported
+import { useMachine } from '@deviltea/tiny-state-machine-vue'
+
+const leaf = {
+	kind: 'fsm',
+	id: 'task',
+	initial: 'idle',
+	states: { idle: { on: { run: 'done' } }, done: { type: 'final' } },
+	emits: { finished: { target: 'done' } },
+} as const satisfies Config
+
+const config = {
+	kind: 'composition',
+	id: 'app',
+	defs: {
+		leaf,
+		// The local leaf shadows the outer leaf; shared resolves at its own declaration.
+		shared: { kind: 'composition', id: 'shared', members: { task: 'leaf' } },
+		inner: {
+			kind: 'composition',
+			id: 'inner',
+			defs: { leaf: { kind: 'fsm', id: 'local', initial: 'ready', states: { ready: { on: { run: 'ready' } } } } },
+			members: { local: 'leaf', shared: 'shared' },
+			events: { run: [{ member: 'local', event: 'run' }] },
+		},
+	},
+	members: { primary: 'inner' },
+	events: { run: [{ member: 'primary', event: 'run' }] },
+} as const satisfies Config
+const definition = defineFromVue(config)
+assertValidDefinition(definition)
+const runtime = createRuntime(definition)
+const binding = useRuntime(runtime)
+const state: { readonly primary: { readonly local: 'ready', readonly shared: { readonly task: 'idle' | 'done' } } } = binding.currentState.value
+const snapshot: StateOf<typeof definition> = getInitialState(definition)
+const event: EventOf<typeof definition> = 'run'
+const signal: SignalOf<typeof leaf> = 'finished'
+const final: boolean = binding.isFinal.value
+binding.send(event)
+runtime.onTransition({ event: 'run', target: { primary: { shared: { task: 'done' } } } }, ({ transition }) => {
+	const narrowed: 'done' = transition.target.primary.shared.task
+	const exact: 'run' = transition.event
+	void [narrowed, exact]
+})
+const fsm = define(leaf)
+assertValidDefinition(fsm)
+const fsmRuntime = createFromVue(fsm)
+fsmRuntime.onTransition({ event: 'run' }, (payload) => {
+	const before: 'idle' = payload.transition.source.task
+	const after: 'done' = payload.transition.target.task
+	const send: null = payload.send
+	void [before, after, send]
+})
+getDeclaredStates(fsm)
+const dynamicInput: unknown = JSON.parse('{}')
+const dynamic = define(dynamicInput)
+assertValidDefinition(dynamic)
+useRuntime(createRuntime(dynamic))
+	.send('any-event')
+void [state, snapshot, signal, final]
+
+// @ts-expect-error unknown event
+binding.send('missing')
+// @ts-expect-error readonly ref
+binding.currentState.value = snapshot
+// @ts-expect-error readonly nested state
+binding.currentState.value.primary.local = 'ready'
+// @ts-expect-error readonly final ref
+binding.isFinal.value = false
+// @ts-expect-error composition cannot use declared FSM analysis
+getDeclaredStates(definition)
+// @ts-expect-error impossible FSM filter
+fsmRuntime.onTransition({ source: { task: 'done' }, event: 'run' }, () => {})
+// @ts-expect-error unknown nested state key
+runtime.onTransition({ target: { primary: { shared: { typo: 'done' } } } }, () => {})
+// @ts-expect-error raw configs cannot create runtimes
+createRuntime(config)
+// @ts-expect-error invalid or unverified definitions cannot create runtimes
+createRuntime(define(config))
+void [createMachine, useMachine]

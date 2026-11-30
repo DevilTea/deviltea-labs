@@ -16,7 +16,7 @@ README files are the canonical documentation and are rendered here directly.
 - [`vue-temp-var`](./vue-temp-var) — temporary template variables with Vue type
   inference.
 - [`@deviltea/tiny-state-machine`](./tiny-state-machine) — a small,
-  type-safe state-machine core.
+  type-safe FSM and recursive composition core.
 - [`@deviltea/tiny-state-machine-vue`](./tiny-state-machine-vue) — Vue adapter
   for tiny-state-machine.
 - [`@deviltea/spec-tool`](./spec-tool) — Git-native engineering specification
