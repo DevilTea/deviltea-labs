@@ -84,3 +84,17 @@ createRuntime(config)
 // @ts-expect-error invalid or unverified definitions cannot create runtimes
 createRuntime(define(config))
 void [createMachine, useMachine]
+
+const uncertainId: 'alpha' | 'beta' = Math.random() > 0.5 ? 'alpha' : 'beta'
+const uncertain = define({ ...leaf, id: uncertainId })
+assertValidDefinition(uncertain)
+const uncertainRuntime = createRuntime(uncertain)
+const either: { readonly alpha: 'idle' | 'done' } | { readonly beta: 'idle' | 'done' } = uncertainRuntime.currentState
+// @ts-expect-error only one model ID is present at runtime
+const both: { readonly alpha: 'idle' | 'done', readonly beta: 'idle' | 'done' } = uncertainRuntime.currentState
+uncertainRuntime.onTransition({ event: 'run' }, ({ transition }) => {
+	// @ts-expect-error the chosen root ID cannot be assumed to be alpha
+	const alpha: 'done' = transition.target.alpha
+	void alpha
+})
+void [either, both]
