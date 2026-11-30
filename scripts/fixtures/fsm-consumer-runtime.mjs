@@ -1,0 +1,61 @@
+import assert from 'node:assert/strict'
+import * as core from '@deviltea/tiny-state-machine'
+import * as adapter from '@deviltea/tiny-state-machine-vue'
+import schema from '@deviltea/tiny-state-machine/schema.json' with { type: 'json' }
+import Ajv from 'ajv'
+import { effectScope, watch } from 'vue'
+
+const names = ['SnapshotError', 'assertValidDefinition', 'createRuntime', 'define', 'getInitialState', 'getEnabledEvents', 'isFinalState', 'transition', 'getReachableStates', 'getReachableTransitions', 'getFinalStates', 'getDeadEndStates', 'getDeclaredStates', 'getDeclaredTransitions', 'getUnreachableStates'].sort()
+assert.deepEqual(Object.keys(core)
+	.sort(), names)
+assert.deepEqual(Object.keys(adapter)
+	.sort(), [...names, 'useRuntime'].sort())
+for (const name of names)
+	assert.equal(adapter[name], core[name])
+
+const leaf = {
+	kind: 'fsm',
+	id: 'leaf',
+	initial: 'idle',
+	states: { idle: { on: { run: 'done' } }, done: { type: 'final' } },
+	emits: { completed: { target: 'done' } },
+}
+const config = {
+	kind: 'composition',
+	id: 'app',
+	defs: { leaf },
+	members: { first: 'leaf', second: 'leaf' },
+	events: { run: [{ member: 'first', event: 'run' }] },
+	routes: [{ from: { member: 'first', signal: 'completed' }, to: [{ member: 'second', event: 'run' }] }],
+	finalMembers: ['first', 'second'],
+	emits: { finished: { final: true } },
+}
+const validate = new Ajv({ ownProperties: true })
+	.compile(schema)
+assert.equal(validate(config), true)
+assert.equal(validate({ initial: 'idle', states: { idle: {} } }), false)
+const invalidRef = { ...config, members: { first: 'missing', second: 'leaf' } }
+assert.equal(validate(invalidRef), true)
+assert.equal(core.define(invalidRef).valid, false)
+const definition = adapter.define(config)
+core.assertValidDefinition(definition)
+const runtime = core.createRuntime(definition)
+assert.deepEqual(core.getInitialState(definition), { first: 'idle', second: 'idle' })
+const pure = core.transition(definition, runtime.currentState, 'run')
+assert.deepEqual(pure.signals, ['finished'])
+assert.equal(pure.trace.length, 2)
+const scope = effectScope()
+const binding = scope.run(() => adapter.useRuntime(runtime, { autoDestroy: true }))
+const seen = []
+scope.run(() => watch([binding.currentState, binding.isFinal], ([state, final]) => seen.push([state, final]), { flush: 'sync' }))
+binding.send('run')
+assert.deepEqual(seen, [[{ first: 'done', second: 'done' }, true]])
+assert.deepEqual(binding.currentState.value, pure.transition.target)
+assert.equal(binding.isFinal.value, true)
+assert.equal(binding.can('run'), false)
+scope.stop()
+assert.equal(runtime.isDestroyed, true)
+assert.equal(binding.isDisposed.value, true)
+assert.equal(binding.isFinal.value, true)
+assert.throws(() => binding.send('run'))
+assert.throws(() => adapter.createRuntime({ ...definition }))

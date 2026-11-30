@@ -21,11 +21,12 @@
 		"publint": "pnpm --filter @deviltea/tiny-state-machine exec publint && pnpm --filter @deviltea/tiny-state-machine-vue exec publint && pnpm --filter @deviltea/spec-tool exec publint",
 		"release": "tsx scripts/release.ts open",
 		"release:tag": "tsx scripts/release.ts tag",
-		"test": "pnpm run test:unit && pnpm --filter @deviltea/eslint-config run test:package && pnpm --filter @deviltea/spec-tool run test:package && pnpm --filter @deviltea/tsconfig run test:contracts",
+		"test": "pnpm run test:unit && pnpm --filter @deviltea/eslint-config run test:package && pnpm --filter @deviltea/spec-tool run test:package && pnpm --filter @deviltea/tsconfig run test:contracts && pnpm run test:fsm-package",
 		"test:unit": "vitest run",
 		"typecheck": "pnpm -r --if-present run typecheck && pnpm --filter vue-temp-var run type-check",
 		"test:mutation": "stryker run",
-		"check:versions": "tsx scripts/release-package.ts verify-workspace"
+		"check:versions": "tsx scripts/release-package.ts verify-workspace",
+		"test:fsm-package": "node scripts/test-fsm-package.mjs"
 	},
 	"devDependencies": {
 		"@clack/prompts": "catalog:",
