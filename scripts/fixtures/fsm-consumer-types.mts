@@ -1,6 +1,6 @@
 /* eslint-disable import/no-duplicates -- separate negative imports verify missing legacy exports */
-import type { Assertion, AssertionDiff, AssertionReport, BehaviorDiff, Config, DiffOptions, EventOf, SignalOf, StateOf, TestPlan, TestPlanImpact, TestPlanOptions } from '@deviltea/tiny-state-machine'
-import { analyzeTestPlanImpact, assertValidDefinition, compareAssertions, compareBehavior, createRuntime, define, generateTestPlan, getDeclaredStates, getInitialState, getReachableStateCount, verifyAssertions } from '@deviltea/tiny-state-machine'
+import type { Assertion, AssertionDiff, AssertionReport, BehaviorDiff, Config, DiffOptions, EventOf, ObservableOf, ObservablesOf, SignalOf, SnapshotPredicate, StateOf, TestPlan, TestPlanImpact, TestPlanOptions } from '@deviltea/tiny-state-machine'
+import { analyzeTestPlanImpact, assertValidDefinition, compareAssertions, compareBehavior, createRuntime, define, generateTestPlan, getDeclaredStates, getInitialState, getObservables, getReachableStateCount, verifyAssertions } from '@deviltea/tiny-state-machine'
 // @ts-expect-error legacy APIs are not exported
 import { createMachine } from '@deviltea/tiny-state-machine'
 import { createRuntime as createFromVue, define as defineFromVue, useRuntime } from '@deviltea/tiny-state-machine-vue'
@@ -153,3 +153,40 @@ void [assertionDiff, impact]
 compareBehavior(define(config), definition)
 // @ts-expect-error a plan, not a definition, is the third argument
 analyzeTestPlanImpact(definition, definition, definition)
+
+const observableDefinition = define({ ...leaf, observables: { ready: { kind: 'state', is: 'done' }, 1: { kind: 'final' } }, assertions: { finishable: { kind: 'recoverability', assert: { kind: 'observable', name: 'ready' }, within: 1 }, response: { kind: 'response', assert: { kind: 'final' }, within: 1 } } })
+assertValidDefinition(observableDefinition)
+const observed: ObservablesOf<typeof observableDefinition> = getObservables(observableDefinition, getInitialState(observableDefinition))
+const ready: boolean = observed.ready
+const numeric: boolean = observed['1']
+const observableName: ObservableOf<typeof observableDefinition> = 'ready'
+void [ready, numeric, observableName]
+// @ts-expect-error observable keys are typed
+void observed.missing
+// @ts-expect-error observable results are immutable
+observed.ready = false
+// @ts-expect-error response requires within
+const missingBound: Assertion = { kind: 'response', assert: { kind: 'final' } }
+// @ts-expect-error edge-only predicate is not a future goal
+const edgeGoal: Assertion = { kind: 'recoverability', assert: { kind: 'signal', signal: 'finished' } }
+void [missingBound, edgeGoal]
+const broad: Config = leaf
+const broadDefinition = define(broad)
+assertValidDefinition(broadDefinition)
+const unknownObservable: boolean | undefined = getObservables(broadDefinition, getInitialState(broadDefinition)).maybe
+void unknownObservable
+const projectionResult: BehaviorDiff = compareBehavior(observableDefinition, observableDefinition, { projection: 'observables' })
+void projectionResult
+
+const optionalExports: { readonly ready?: SnapshotPredicate } = {}
+const optionalDefinition = define({ ...leaf, observables: optionalExports })
+assertValidDefinition(optionalDefinition)
+const maybeReady: boolean | undefined = getObservables(optionalDefinition, getInitialState(optionalDefinition)).ready
+// @ts-expect-error optional export may be absent
+const alwaysReady: boolean = getObservables(optionalDefinition, getInitialState(optionalDefinition)).ready
+const broadExports: Record<string, SnapshotPredicate> = {}
+const broadExportsDefinition = define({ ...leaf, observables: broadExports })
+assertValidDefinition(broadExportsDefinition)
+// @ts-expect-error arbitrary name is not guaranteed present
+const alwaysPresent: boolean = getObservables(broadExportsDefinition, getInitialState(broadExportsDefinition)).absent
+void [maybeReady, alwaysReady, alwaysPresent]
