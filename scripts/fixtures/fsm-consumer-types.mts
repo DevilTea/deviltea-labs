@@ -1,6 +1,6 @@
 /* eslint-disable import/no-duplicates -- separate negative imports verify missing legacy exports */
-import type { Config, EventOf, SignalOf, StateOf } from '@deviltea/tiny-state-machine'
-import { assertValidDefinition, createRuntime, define, getDeclaredStates, getInitialState, getReachableStateCount } from '@deviltea/tiny-state-machine'
+import type { Assertion, AssertionReport, Config, EventOf, SignalOf, StateOf } from '@deviltea/tiny-state-machine'
+import { assertValidDefinition, createRuntime, define, getDeclaredStates, getInitialState, getReachableStateCount, verifyAssertions } from '@deviltea/tiny-state-machine'
 // @ts-expect-error legacy APIs are not exported
 import { createMachine } from '@deviltea/tiny-state-machine'
 import { createRuntime as createFromVue, define as defineFromVue, useRuntime } from '@deviltea/tiny-state-machine-vue'
@@ -108,3 +108,18 @@ getReachableStateCount(define(config))
 // @ts-expect-error count is not a number
 const unsafeCount: number = getReachableStateCount(definition)
 void [exactCount, physicalCount, oldCount, unsafeCount]
+
+const obligation = { kind: 'transition', event: 'run', assert: { kind: 'all', of: [{ kind: 'final' }, { kind: 'signal', signal: 'finished', count: 1 }] } } as const satisfies Assertion
+const checked = define({ ...leaf, assertions: { complete: obligation } } satisfies Config)
+assertValidDefinition(checked)
+const report: AssertionReport = verifyAssertions(checked, { analysis: { maxSnapshots: 10 } })
+void report
+// @ts-expect-error edge-only predicates are not valid invariants
+const invalidInvariant: Assertion = { kind: 'invariant', assert: { kind: 'signal', signal: 'finished' } }
+// @ts-expect-error transition source predicates cannot read edge signals
+const invalidWhen: Assertion = { kind: 'transition', when: { kind: 'signal', signal: 'finished' }, assert: { kind: 'final' } }
+// @ts-expect-error reachability has no when clause
+const invalidReach: Assertion = { kind: 'reachability', when: { kind: 'state', is: 'idle' }, assert: { kind: 'final' } }
+// @ts-expect-error analysis requires a genuine ValidDefinition
+verifyAssertions(define(leaf))
+void [invalidInvariant, invalidWhen, invalidReach]
