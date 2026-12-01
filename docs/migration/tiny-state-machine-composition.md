@@ -68,7 +68,7 @@ A parent only sends declared public events and routes direct member public signa
 
 ## Pure analysis
 
-Use `getInitialState(definition)` for initial state and `[...getReachableStates(definition)]` when an array is needed. Structural analysis still includes unreachable FSM declarations, but pure queries with an unreachable snapshot now throw `SnapshotError`. They also distinguish malformed snapshots and unknown state keys. Query results are immutable; do not mutate graph arrays or state.
+Use `getInitialState(definition)` for initial state and `getReachableStateCount(definition)` for the exact root graph cardinality (`bigint`, convert with `.toString()` for JSON). Only collect `[...getReachableStates(definition)]` when the graph is small enough. The unreleased composition statistics field `reachableSnapshots` was replaced by `materializedSnapshots`; it counts physical verification index entries and additional diagnostic snapshots across declarations, not logical root states. No compatibility alias is retained. Structural analysis still includes unreachable FSM declarations, but pure queries with an unreachable snapshot now throw `SnapshotError`. They also distinguish malformed snapshots and unknown state keys. Query results are immutable; do not mutate graph arrays or state.
 
 ## Vue
 

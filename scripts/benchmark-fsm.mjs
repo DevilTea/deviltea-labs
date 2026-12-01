@@ -148,7 +148,8 @@ async function worker(modulePath, name) {
 		globalThis.gc()
 		heapMiB.push((process.memoryUsage().heapUsed - before) / 2 ** 20)
 	}
-	assert.equal(last.valid, !(f.incomplete || f.invalid))
+	const expectsIncomplete = f.incomplete && !api.getReachableStateCount
+	assert.equal(last.valid, !(expectsIncomplete || f.invalid))
 	const report = {
 		fixture: name,
 		valid: last.valid,
@@ -158,14 +159,26 @@ async function worker(modulePath, name) {
 		statistics: last.statistics,
 	}
 	if (!last.valid) {
-		assert.equal(last.diagnostics.at(-1).severity, f.incomplete ? 'incomplete' : 'error')
+		assert.equal(last.diagnostics.at(-1).severity, expectsIncomplete ? 'incomplete' : 'error')
 		report.diagnostic = last.diagnostics.at(-1).code
 		console.log(JSON.stringify(report))
 		return
 	}
-	const snapshots = [...api.getReachableStates(last)]
-	assert.equal(snapshots.length, f.snapshots)
-	if (!legacy) {
+	if (api.getReachableStateCount) {
+		report.logicalRootSnapshots = api.getReachableStateCount(last)
+			.toString()
+		assert.equal(report.logicalRootSnapshots, BigInt(f.snapshots)
+			.toString())
+	}
+	const limit = f.snapshots > 15625 ? 32 : f.snapshots
+	let visited = 0
+	for (const snapshot of api.getReachableStates(last)) {
+		assert(snapshot)
+		if (++visited === limit)
+			break
+	}
+	assert.equal(visited, limit)
+	if (!legacy && f.snapshots <= 15625) {
 		let edges = 0
 		for (const result of api.getReachableTransitions(last)) {
 			assert(result.transition)
