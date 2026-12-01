@@ -1,5 +1,7 @@
 # Tiny State Machine composition verification
 
+This is the historical S6 explicit-BFS baseline. The R0.5 factorized verifier changes the physical snapshot accounting and can verify large independent products without materializing them; see [R0.5 verification](tiny-state-machine-factorization.md). The measurements below are retained as historical evidence.
+
 Scope: Issue [#89](https://github.com/DevilTea/deviltea-labs/issues/89), S6. Baseline: merged S5 `e88cebe13e84519909dc87303a52255d8b0b2674`. This report is evidence of bounded testing, not a formal correctness proof or a production performance guarantee.
 
 ## Correctness and acceptance matrix

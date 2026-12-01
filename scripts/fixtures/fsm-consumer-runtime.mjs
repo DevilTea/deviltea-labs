@@ -5,7 +5,7 @@ import schema from '@deviltea/tiny-state-machine/schema.json' with { type: 'json
 import Ajv from 'ajv'
 import { effectScope, watch } from 'vue'
 
-const names = ['SnapshotError', 'assertValidDefinition', 'createRuntime', 'define', 'getInitialState', 'getEnabledEvents', 'isFinalState', 'transition', 'getReachableStates', 'getReachableTransitions', 'getFinalStates', 'getDeadEndStates', 'getDeclaredStates', 'getDeclaredTransitions', 'getUnreachableStates'].sort()
+const names = ['SnapshotError', 'assertValidDefinition', 'createRuntime', 'define', 'getInitialState', 'getEnabledEvents', 'isFinalState', 'transition', 'getReachableStateCount', 'getReachableStates', 'getReachableTransitions', 'getFinalStates', 'getDeadEndStates', 'getDeclaredStates', 'getDeclaredTransitions', 'getUnreachableStates'].sort()
 assert.deepEqual(Object.keys(core)
 	.sort(), names)
 assert.deepEqual(Object.keys(adapter)
@@ -59,3 +59,23 @@ assert.equal(binding.isDisposed.value, true)
 assert.equal(binding.isFinal.value, true)
 assert.throws(() => binding.send('run'))
 assert.throws(() => adapter.createRuntime({ ...definition }))
+
+assert.equal(core.getReachableStateCount(definition), 2n)
+assert.equal(definition.statistics.materializedSnapshots, 4)
+assert(!Object.hasOwn(definition.statistics, 'reachableSnapshots'))
+assert.throws(() => core.getReachableStateCount({ ...definition }))
+const members = Array.from({ length: 10 }, (_, i) => `m${i}`)
+const independent = core.define({
+	kind: 'composition',
+	id: 'independent',
+	defs: { leaf },
+	members: Object.fromEntries(members.map(m => [m, 'leaf'])),
+	events: Object.fromEntries(members.map(m => [m, [{ member: m, event: 'run' }]])),
+})
+core.assertValidDefinition(independent)
+assert.equal(adapter.getReachableStateCount(independent), 1024n)
+assert.equal(independent.statistics.materializedSnapshots, 23)
+const independentRuntime = adapter.createRuntime(independent)
+independentRuntime.send('m9')
+assert.equal(independentRuntime.currentState.m9, 'done')
+independentRuntime.destroy()

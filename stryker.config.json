@@ -6,6 +6,7 @@
 		"packages/tiny-state-machine/core/src/model-engine.ts",
 		"packages/tiny-state-machine/core/src/model-budget.ts",
 		"packages/tiny-state-machine/core/src/model-definition.ts",
+		"packages/tiny-state-machine/core/src/model-factorization.ts",
 		"packages/tiny-state-machine/core/src/model-graph.ts",
 		"packages/tiny-state-machine/core/src/model-runtime.ts",
 		"packages/tiny-state-machine/core/src/model-diagnostics.ts",

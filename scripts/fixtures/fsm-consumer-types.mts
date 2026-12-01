@@ -1,6 +1,6 @@
 /* eslint-disable import/no-duplicates -- separate negative imports verify missing legacy exports */
 import type { Config, EventOf, SignalOf, StateOf } from '@deviltea/tiny-state-machine'
-import { assertValidDefinition, createRuntime, define, getDeclaredStates, getInitialState } from '@deviltea/tiny-state-machine'
+import { assertValidDefinition, createRuntime, define, getDeclaredStates, getInitialState, getReachableStateCount } from '@deviltea/tiny-state-machine'
 // @ts-expect-error legacy APIs are not exported
 import { createMachine } from '@deviltea/tiny-state-machine'
 import { createRuntime as createFromVue, define as defineFromVue, useRuntime } from '@deviltea/tiny-state-machine-vue'
@@ -98,3 +98,13 @@ uncertainRuntime.onTransition({ event: 'run' }, ({ transition }) => {
 	void alpha
 })
 void [either, both]
+
+const exactCount: bigint = getReachableStateCount(definition)
+const physicalCount: number = definition.statistics.materializedSnapshots
+// @ts-expect-error superseded statistic is not part of the public contract
+const oldCount = definition.statistics.reachableSnapshots
+// @ts-expect-error count requires a genuine valid definition
+getReachableStateCount(define(config))
+// @ts-expect-error count is not a number
+const unsafeCount: number = getReachableStateCount(definition)
+void [exactCount, physicalCount, oldCount, unsafeCount]
