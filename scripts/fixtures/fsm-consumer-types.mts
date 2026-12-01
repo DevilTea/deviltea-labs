@@ -1,6 +1,6 @@
 /* eslint-disable import/no-duplicates -- separate negative imports verify missing legacy exports */
-import type { Assertion, AssertionReport, Config, EventOf, SignalOf, StateOf } from '@deviltea/tiny-state-machine'
-import { assertValidDefinition, createRuntime, define, getDeclaredStates, getInitialState, getReachableStateCount, verifyAssertions } from '@deviltea/tiny-state-machine'
+import type { Assertion, AssertionReport, Config, EventOf, SignalOf, StateOf, TestPlan, TestPlanOptions } from '@deviltea/tiny-state-machine'
+import { assertValidDefinition, createRuntime, define, generateTestPlan, getDeclaredStates, getInitialState, getReachableStateCount, verifyAssertions } from '@deviltea/tiny-state-machine'
 // @ts-expect-error legacy APIs are not exported
 import { createMachine } from '@deviltea/tiny-state-machine'
 import { createRuntime as createFromVue, define as defineFromVue, useRuntime } from '@deviltea/tiny-state-machine-vue'
@@ -123,3 +123,17 @@ const invalidReach: Assertion = { kind: 'reachability', when: { kind: 'state', i
 // @ts-expect-error analysis requires a genuine ValidDefinition
 verifyAssertions(define(leaf))
 void [invalidInvariant, invalidWhen, invalidReach]
+
+const planOptions = { coverage: { kind: 'groups', pairs: [['primary', 'secondary']] }, compact: true, analysis: { maxCases: 100 } } as const satisfies TestPlanOptions
+const generated: TestPlan = generateTestPlan(definition, planOptions)
+const count: string | null = generated.denominators.transitions
+void count
+// @ts-expect-error generation requires a valid definition
+generateTestPlan(define(config))
+// @ts-expect-error pair requires exactly two member keys
+generateTestPlan(definition, { coverage: { kind: 'groups', pairs: [['primary']] } })
+// @ts-expect-error immutable case paths
+generated.scopes[0]!.cases[0]!.events.push('run')
+// @ts-expect-error denominator is an exact decimal string or null
+const unsafeDenominator: number = generated.denominators.states
+void unsafeDenominator

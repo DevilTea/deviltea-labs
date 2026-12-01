@@ -5,7 +5,7 @@ import schema from '@deviltea/tiny-state-machine/schema.json' with { type: 'json
 import Ajv from 'ajv'
 import { effectScope, watch } from 'vue'
 
-const names = ['SnapshotError', 'assertValidDefinition', 'createRuntime', 'define', 'getInitialState', 'getEnabledEvents', 'isFinalState', 'transition', 'getReachableStateCount', 'getReachableStates', 'getReachableTransitions', 'getFinalStates', 'getDeadEndStates', 'getDeclaredStates', 'getDeclaredTransitions', 'getUnreachableStates', 'verifyAssertions'].sort()
+const names = ['SnapshotError', 'assertValidDefinition', 'createRuntime', 'define', 'getInitialState', 'getEnabledEvents', 'isFinalState', 'transition', 'getReachableStateCount', 'getReachableStates', 'getReachableTransitions', 'getFinalStates', 'getDeadEndStates', 'getDeclaredStates', 'getDeclaredTransitions', 'getUnreachableStates', 'verifyAssertions', 'generateTestPlan'].sort()
 assert.deepEqual(Object.keys(core)
 	.sort(), names)
 assert.deepEqual(Object.keys(adapter)
@@ -98,3 +98,19 @@ assert.throws(() => core.verifyAssertions({ ...checked }))
 const malformed = { ...leaf, assertions: { bad: { kind: 'invariant', assert: { kind: 'signal', signal: 'completed' } } } }
 assert.equal(validate(malformed), false)
 assert.equal(core.define(malformed).valid, false)
+
+const testPlan = adapter.generateTestPlan(definition, { includeDisabled: true, compact: true })
+assert.deepEqual(core.generateTestPlan(definition, { includeDisabled: true, compact: true }), testPlan)
+assert.deepEqual(testPlan.denominators, { states: '2', transitions: '1', disabled: '1' })
+assert.deepEqual(testPlan.planned, { states: 2, transitions: 1, disabled: 1, cases: 1 })
+assert.deepEqual(testPlan.scopes[0].cases[0].events, ['run'])
+assert.equal(testPlan.scopes[0].cases[0].disabled, 'run')
+assert.deepEqual(testPlan.scopes[0].cases[0].steps.map(step => [step.accepted, step.signals]), [[true, ['finished']], [false, []]])
+assert.equal(core.generateTestPlan(definition, { analysis: { maxWork: 0 } }).status, 'incomplete')
+assert.throws(() => core.generateTestPlan({ ...definition }))
+const groupedPlan = core.generateTestPlan(independent, { coverage: { kind: 'groups', pairs: [['m0', 'm1']] }, compact: true })
+assert.equal(groupedPlan.status, 'complete')
+assert.deepEqual(groupedPlan.denominators, { states: '1024', transitions: '5120', disabled: '5120' })
+assert.equal(groupedPlan.scopes.length, 11)
+assert.deepEqual(groupedPlan.scopes[10].members, ['m0', 'm1'])
+assert.deepEqual(JSON.parse(JSON.stringify(groupedPlan)), groupedPlan)
