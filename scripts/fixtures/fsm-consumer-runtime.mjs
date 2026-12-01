@@ -5,7 +5,7 @@ import schema from '@deviltea/tiny-state-machine/schema.json' with { type: 'json
 import Ajv from 'ajv'
 import { effectScope, watch } from 'vue'
 
-const names = ['SnapshotError', 'assertValidDefinition', 'createRuntime', 'define', 'getInitialState', 'getEnabledEvents', 'isFinalState', 'transition', 'getReachableStateCount', 'getReachableStates', 'getReachableTransitions', 'getFinalStates', 'getDeadEndStates', 'getDeclaredStates', 'getDeclaredTransitions', 'getUnreachableStates', 'verifyAssertions', 'generateTestPlan', 'compareBehavior', 'compareAssertions', 'analyzeTestPlanImpact'].sort()
+const names = ['SnapshotError', 'ObservableBudgetError', 'getObservables', 'assertValidDefinition', 'createRuntime', 'define', 'getInitialState', 'getEnabledEvents', 'isFinalState', 'transition', 'getReachableStateCount', 'getReachableStates', 'getReachableTransitions', 'getFinalStates', 'getDeadEndStates', 'getDeclaredStates', 'getDeclaredTransitions', 'getUnreachableStates', 'verifyAssertions', 'generateTestPlan', 'compareBehavior', 'compareAssertions', 'analyzeTestPlanImpact'].sort()
 assert.deepEqual(Object.keys(core)
 	.sort(), names)
 assert.deepEqual(Object.keys(adapter)
@@ -136,3 +136,17 @@ assert.equal(impact.changed[0].step, 0)
 assert.equal(core.analyzeTestPlanImpact(definition, definition, testPlan).unchanged, 1)
 assert.throws(() => core.analyzeTestPlanImpact(definition, revised, JSON.parse(JSON.stringify(testPlan))))
 assert.throws(() => core.compareBehavior({ ...definition }, revised))
+
+const named = core.define({ ...leaf, observables: { ready: { kind: 'state', is: 'done' } }, assertions: { recover: { kind: 'recoverability', assert: { kind: 'observable', name: 'ready' }, within: 1 }, respond: { kind: 'response', assert: { kind: 'observable', name: 'ready' }, within: 1 } } })
+core.assertValidDefinition(named)
+assert.deepEqual(adapter.getObservables(named, core.getInitialState(named)), { ready: false })
+assert.deepEqual(core.getObservables(named, core.transition(named, core.getInitialState(named), 'run').transition.target), { ready: true })
+assert.deepEqual(core.verifyAssertions(named).results.map(r => [r.status, r.maximumSteps]), [['pass', 1], ['pass', 1]])
+const namedPlan = adapter.generateTestPlan(named)
+assert.equal(namedPlan.formatVersion, 2)
+assert.deepEqual(namedPlan.initial.observables, { ready: false })
+assert.deepEqual(namedPlan.scopes[0].cases[1].steps[0].observables, { ready: true })
+const renamedState = core.define({ ...leaf, states: { idle: { on: { run: 'complete' } }, complete: { type: 'final' } }, emits: { completed: { target: 'complete' } }, observables: { ready: { kind: 'state', is: 'complete' } } })
+core.assertValidDefinition(renamedState)
+assert.equal(adapter.compareBehavior(named, renamedState, { projection: 'observables' }).status, 'same')
+assert.equal(core.compareBehavior(named, renamedState).status, 'different')
