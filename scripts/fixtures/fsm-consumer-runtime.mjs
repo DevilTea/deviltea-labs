@@ -5,7 +5,7 @@ import schema from '@deviltea/tiny-state-machine/schema.json' with { type: 'json
 import Ajv from 'ajv'
 import { effectScope, watch } from 'vue'
 
-const names = ['SnapshotError', 'assertValidDefinition', 'createRuntime', 'define', 'getInitialState', 'getEnabledEvents', 'isFinalState', 'transition', 'getReachableStateCount', 'getReachableStates', 'getReachableTransitions', 'getFinalStates', 'getDeadEndStates', 'getDeclaredStates', 'getDeclaredTransitions', 'getUnreachableStates'].sort()
+const names = ['SnapshotError', 'assertValidDefinition', 'createRuntime', 'define', 'getInitialState', 'getEnabledEvents', 'isFinalState', 'transition', 'getReachableStateCount', 'getReachableStates', 'getReachableTransitions', 'getFinalStates', 'getDeadEndStates', 'getDeclaredStates', 'getDeclaredTransitions', 'getUnreachableStates', 'verifyAssertions'].sort()
 assert.deepEqual(Object.keys(core)
 	.sort(), names)
 assert.deepEqual(Object.keys(adapter)
@@ -79,3 +79,22 @@ const independentRuntime = adapter.createRuntime(independent)
 independentRuntime.send('m9')
 assert.equal(independentRuntime.currentState.m9, 'done')
 independentRuntime.destroy()
+
+const obligations = { ...config, assertions: {
+	complete: { kind: 'reachability', assert: { kind: 'final' } },
+	reports: { kind: 'transition', event: 'run', assert: { kind: 'signal', signal: 'finished', count: 1 } },
+	neverComplete: { kind: 'invariant', assert: { kind: 'not', of: { kind: 'final' } } },
+} }
+assert.equal(validate(obligations), true)
+const checked = adapter.define(obligations)
+core.assertValidDefinition(checked)
+const report = core.verifyAssertions(checked)
+assert.deepEqual(report.results.map(r => r.status), ['pass', 'fail', 'pass'])
+assert.deepEqual(adapter.verifyAssertions(checked), report)
+assert.equal(report.status, 'fail')
+assert.deepEqual(report.results[1].witness.events, ['run'])
+assert.equal(adapter.verifyAssertions(checked, { analysis: { maxWork: 0 } }).status, 'incomplete')
+assert.throws(() => core.verifyAssertions({ ...checked }))
+const malformed = { ...leaf, assertions: { bad: { kind: 'invariant', assert: { kind: 'signal', signal: 'completed' } } } }
+assert.equal(validate(malformed), false)
+assert.equal(core.define(malformed).valid, false)
