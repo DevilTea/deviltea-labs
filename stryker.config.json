@@ -6,6 +6,7 @@
 		"packages/tiny-state-machine/core/src/model-assertion-config.ts",
 		"packages/tiny-state-machine/core/src/model-assertions.ts",
 		"packages/tiny-state-machine/core/src/model-test-plan.ts",
+		"packages/tiny-state-machine/core/src/model-diff.ts",
 		"packages/tiny-state-machine/core/src/model-engine.ts",
 		"packages/tiny-state-machine/core/src/model-budget.ts",
 		"packages/tiny-state-machine/core/src/model-definition.ts",

@@ -1,6 +1,6 @@
 /* eslint-disable import/no-duplicates -- separate negative imports verify missing legacy exports */
-import type { Assertion, AssertionReport, Config, EventOf, SignalOf, StateOf, TestPlan, TestPlanOptions } from '@deviltea/tiny-state-machine'
-import { assertValidDefinition, createRuntime, define, generateTestPlan, getDeclaredStates, getInitialState, getReachableStateCount, verifyAssertions } from '@deviltea/tiny-state-machine'
+import type { Assertion, AssertionDiff, AssertionReport, BehaviorDiff, Config, DiffOptions, EventOf, SignalOf, StateOf, TestPlan, TestPlanImpact, TestPlanOptions } from '@deviltea/tiny-state-machine'
+import { analyzeTestPlanImpact, assertValidDefinition, compareAssertions, compareBehavior, createRuntime, define, generateTestPlan, getDeclaredStates, getInitialState, getReachableStateCount, verifyAssertions } from '@deviltea/tiny-state-machine'
 // @ts-expect-error legacy APIs are not exported
 import { createMachine } from '@deviltea/tiny-state-machine'
 import { createRuntime as createFromVue, define as defineFromVue, useRuntime } from '@deviltea/tiny-state-machine-vue'
@@ -137,3 +137,19 @@ generated.scopes[0]!.cases[0]!.events.push('run')
 // @ts-expect-error denominator is an exact decimal string or null
 const unsafeDenominator: number = generated.denominators.states
 void unsafeDenominator
+
+const diffOptions = { analysis: { maxTransitions: 10 } } satisfies DiffOptions
+const behaviorDiff: BehaviorDiff = compareBehavior(definition, definition, diffOptions)
+const assertionDiff: AssertionDiff = compareAssertions(definition, definition)
+const impact: TestPlanImpact = analyzeTestPlanImpact(definition, definition, generated)
+if (behaviorDiff.status === 'different') {
+	const events: readonly string[] = behaviorDiff.witness.events
+	void events
+	// @ts-expect-error immutable witnesses
+	behaviorDiff.witness.events.push('run')
+}
+void [assertionDiff, impact]
+// @ts-expect-error comparison requires genuine valid definitions
+compareBehavior(define(config), definition)
+// @ts-expect-error a plan, not a definition, is the third argument
+analyzeTestPlanImpact(definition, definition, definition)
