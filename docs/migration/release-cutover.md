@@ -78,11 +78,15 @@ verification. Do not create a tag for a version already manually published.
 
 ## Release CI policy
 
-A release-only change is a forward stable version bump in exactly one known package manifest. The classifier compares the actual Git trees and accepts only the version field replacement (including unchanged file mode, lockfile, dependencies and all other bytes). Prereleases, formatting changes, and any other edits take the full CI path. The base must have a successful CI workflow run for its exact SHA on a push to main. Missing, failed or unavailable evidence takes the full CI path; the branch name is not evidence. The same rule applies to PR merge trees and main pushes. Required workspace check names remain unchanged and their jobs run even on the fast path. Ordinary changes and manual CI dispatch retain the full test matrix.
+A release-only change is a forward stable version bump in exactly one known package manifest. The classifier compares the actual Git trees and accepts only the version field replacement (including unchanged file mode, lockfile, dependencies and all other bytes). Prereleases, formatting changes, and any other edits take the full CI path. The base must have a successful CI workflow run for its exact SHA on a push to main. Missing, failed or unavailable evidence takes the full CI path; the branch name is not evidence. The same rule applies to PR merge trees and main pushes. Required workspace check names remain unchanged and their jobs run even on the fast path. Ordinary changes and manual CI dispatch retain the full Linux test matrix (Node 22 and 24).
 
 A successful fast-path main run may serve as evidence for a subsequent version-only change because it validated the preceding main CI. The release tag command and publish workflow independently require successful CI evidence for the exact main commit. Missing evidence blocks publishing; it does not trigger a duplicate workspace test run.
 
 Publish builds only the target package (JSON-only packages need no build), packs once, checks the exact tarball manifest and exports, runs Publint on that tarball, and executes the target package packed consumer contract against the same bytes. Spec Tool, Merifold, ESLint config and tsconfig reuse their existing consumer contracts; the two Vue utilities install the packed artifact with their peers and check the public runtime entry. The verified tarball is then published through OIDC.
+
+## Platform compatibility
+
+Linux is the required automatic CI platform. macOS and Windows packed-consumer CLI checks run only via the separate `compatibility.yml` workflow dispatch, with a choice of platform and Node 22/24 (or both). They are not branch-protection gates or release CI evidence. Run them when changing Spec Tool filesystem, path, symlink, process, CLI, packaging, or supported runtime contracts. The manual workflow builds the same Linux-produced Spec Tool tarball and exercises the existing installed-consumer smoke test on the selected platforms.
 
 ## Release procedure
 
