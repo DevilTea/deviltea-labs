@@ -245,7 +245,7 @@ export async function verifyMergedPullRequestCI(before: string, commit: string, 
 }
 
 // Only wait for the exact matching run, never a newer or different attempt.
-// This avoids starting a duplicate mutation suite while the PR's suite runs.
+// This avoids starting duplicate automatic checks while the PR CI runs.
 export async function waitForSuccessfulPullRequestRun(initial: WorkflowRun, readLatest: () => WorkflowRun | undefined, waitMs: number, pause: (ms: number) => Promise<void> = delay) {
 	const deadline = Date.now() + waitMs
 	let run = initial

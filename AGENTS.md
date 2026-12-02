@@ -25,6 +25,7 @@ Established-package releases are driven locally: `pnpm release <package> <releas
 ## Testing policy
 
 - Automatic CI runs on Linux (Node 22 and 24). Use the manual Platform compatibility workflow for macOS/Windows Spec Tool packed-consumer checks when changing filesystem, path, CLI, process, packaging or runtime compatibility contracts. These checks are not required merge gates.
+- Mutation testing is optional and manual (`mutation.yml` or local `pnpm test:mutation`), independent of ordinary CI and release evidence. Use it for substantial behavioral changes or test-quality investigation; preserve the existing 90% failure threshold and reports.
 
 - Write Vitest unit tests as `*.unit.test.ts` next to runtime source where practical. JSON-only configuration packages such as `packages/tsconfig` are validated instead by positive and negative compiler consumer contracts and do not participate in Vitest coverage.
 - Test externally observable behavior with precise assertions: exact return values, options, rule settings, arguments, public exports, and precedence. Do not treat a coverage percentage as evidence of correctness.
