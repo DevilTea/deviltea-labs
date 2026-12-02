@@ -6,7 +6,7 @@ Contract: [#112](https://github.com/DevilTea/deviltea-labs/issues/112), item 2, 
 
 `compareBehavior` and `analyzeTestPlanImpact` accept `alignment: 'exact' | 'project'` (default `exact`, unchanged behavior and cost). Both results now carry `alignment`. With `project`:
 
-- **Alignment.** The root ID and kind must match, and the before snapshot shape must be contained in the after shape: every before key exists, with the same string-leaf or object kind, at any depth. Dropped or reshaped paths are `snapshot-shape`.
+- **Alignment.** The root ID and kind must match, and the before snapshot shape must be contained in the after shape: every before key exists, with the same string-leaf or object kind, at any depth. Dropped or reshaped paths are `snapshot-shape`. This applies to both projections, so witness snapshots are always well formed. With `projection: 'observables'`, the before root needs at least one export. Unlike exact alignment, the export sets may differ: added exports are hidden and removed ones are differences.
 - **Projection.** Each after observation is mapped into the before vocabulary:
   - the snapshot is restricted to the before shape;
   - enabled events and public signals are filtered to the before root's declared names, keeping order and multiplicity;
@@ -20,7 +20,7 @@ Contract: [#112](https://github.com/DevilTea/deviltea-labs/issues/112), item 2, 
 
 ## Verification
 
-- 12 new tests in `model-diff-projection.unit.test.ts`. They cover:
+- 13 new tests in `model-diff-projection.unit.test.ts`. They cover:
   - exact remains the default;
   - an independent added member, including an existing event that also drives it and its new signal, compares `same`;
   - the exact shortest projected witness when an added member gates an existing event;
@@ -28,10 +28,10 @@ Contract: [#112](https://github.com/DevilTea/deviltea-labs/issues/112), item 2, 
   - removed events, signals and exports reported as differences, with projected dead ends;
   - nested added members, dropped paths, leaf/composition reshaping and root-ID mismatch;
   - equality with exact results when the shapes are identical;
-  - composition with `projection: 'observables'`;
+  - composition with `projection: 'observables'`: shape containment is enforced, added exports are hidden, removed exports are differences, and before exports must be non-empty;
   - unknown alignment rejected;
   - plan impact with exact projected `actual` and `event-removed`;
-  - every smaller work cap returning `incomplete`, with exact replay at the full cap.
+  - every smaller work cap returning `incomplete`, with exact replay at the full cap, plus snapshot and transition caps.
 - fast-check property (seed 20261203, 150 runs): for any random FSM core and any independent extra member with fresh events, projection is `same` and impact leaves every case of an `includeDisabled` plan unchanged.
 - SpecDesk acceptance on the C3 fixture (`fixtures/specdesk-lifecycle/member-*.json`):
 
@@ -41,5 +41,6 @@ Contract: [#112](https://github.com/DevilTea/deviltea-labs/issues/112), item 2, 
   | Impact | 68 not analyzed | `complete`, 68 unchanged |
 
   The added claim member only blocks merge after its new events fire, so the old-alphabet behavior is unchanged.
-- Merifold suite 347/347; workspace unit tests 470 passed (the macOS-only `scripts/release-ci` path test excluded locally); `model-diff.ts` coverage 98.87% statements, 96.03% branches; packed consumer contracts pass.
+- Merifold suite 348/348; workspace unit tests 470 passed (the macOS-only `scripts/release-ci` path test excluded locally); `model-diff.ts` coverage 98.87% statements, 96.03% branches; packed consumer contracts pass.
 - Stryker on `model-diff.ts`: 84.62% on this branch against 84.56% on main. There are 79 more killed mutants and 14 new survivors, which are budget charges, the identity-view shortcut, and the conservative choice not to use partition scoping in projected mode.
+- Independent review fuzzing (PR #115) compared this implementation with a brute-force pair-BFS oracle built only on the public graph API. The random corpus covered nested additions, gating, routes in both directions, final contracts, signal clashes, and removed or added names. Over 4,577 pairs, status, witness events, fields and impact counts all agreed. Exact-mode output, including statistics, was line-for-line identical to main.
