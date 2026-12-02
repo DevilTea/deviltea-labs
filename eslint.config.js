@@ -7,6 +7,8 @@ export default deviltea({
 		'**/.vitepress/cache/**',
 		'**/.vitepress/dist/**',
 		'packages/spec-tool/docs/**/*.md/**',
+		// Frozen third-party spike evidence; kept byte-for-byte as recorded.
+		'research/specdesk-lifecycle-spike/**',
 	],
 }, {
 	files: ['packages/**/package.json'],
