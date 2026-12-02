@@ -5,7 +5,7 @@ import * as adapter from '@deviltea/merifold/vue'
 import Ajv from 'ajv'
 import { effectScope, watch } from 'vue'
 
-const names = ['SnapshotError', 'ObservableBudgetError', 'getObservables', 'assertValidDefinition', 'createRuntime', 'define', 'getInitialState', 'getEnabledEvents', 'isFinalState', 'transition', 'getReachableStateCount', 'getReachableStates', 'getReachableTransitions', 'getFinalStates', 'getDeadEndStates', 'getDeclaredStates', 'getDeclaredTransitions', 'getUnreachableStates', 'verifyAssertions', 'generateTestPlan', 'compareBehavior', 'compareAssertions', 'analyzeTestPlanImpact'].sort()
+const names = ['SnapshotError', 'ObservableBudgetError', 'getObservables', 'assertValidDefinition', 'createRuntime', 'define', 'getInitialState', 'getEnabledEvents', 'isFinalState', 'transition', 'getReachableStateCount', 'getReachableStates', 'getReachableTransitions', 'getFinalStates', 'getDeadEndStates', 'getDeclaredStates', 'getDeclaredTransitions', 'getUnreachableStates', 'verifyAssertions', 'generateTestPlan', 'compareBehavior', 'compareAssertions', 'analyzeTestPlanImpact', 'renameConfig'].sort()
 assert.deepEqual(Object.keys(core)
 	.sort(), names)
 assert.deepEqual(Object.keys(adapter)
@@ -150,6 +150,11 @@ const renamedState = core.define({ ...leaf, states: { idle: { on: { run: 'comple
 core.assertValidDefinition(renamedState)
 assert.equal(adapter.compareBehavior(named, renamedState, { projection: 'observables' }).status, 'same')
 assert.equal(core.compareBehavior(named, renamedState).status, 'different')
+const renamedConfig = adapter.renameConfig(named.data, [{ kind: 'state', from: 'done', to: 'complete' }])
+assert.equal(renamedConfig.ok, true)
+assert.deepEqual(renamedConfig.changes.map(c => c.path.join('/')), ['states/idle/on/run', 'states/complete', 'emits/completed/target', 'observables/ready/is'])
+assert.equal(core.compareBehavior(core.define(renamedConfig.config), renamedState).status, 'same')
+assert.equal(core.renameConfig(named.data, [{ kind: 'state', from: 'idle', to: 'done' }]).diagnostics[0].code, 'INVALID_RENAME')
 
 const fromRoot = core.define(config)
 adapter.assertValidDefinition(fromRoot)

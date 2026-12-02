@@ -8,6 +8,7 @@
 		"packages/merifold/src/core/model-predicates.ts",
 		"packages/merifold/src/core/model-test-plan.ts",
 		"packages/merifold/src/core/model-diff.ts",
+		"packages/merifold/src/core/model-rename.ts",
 		"packages/merifold/src/core/model-engine.ts",
 		"packages/merifold/src/core/model-budget.ts",
 		"packages/merifold/src/core/model-definition.ts",

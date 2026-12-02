@@ -1,6 +1,6 @@
 /* eslint-disable import/no-duplicates -- separate negative imports verify missing legacy exports */
-import type { Assertion, AssertionDiff, AssertionReport, BehaviorDiff, Config, DiffOptions, EventOf, ObservableOf, ObservablesOf, SignalOf, SnapshotPredicate, StateOf, TestPlan, TestPlanImpact, TestPlanOptions } from '@deviltea/merifold'
-import { analyzeTestPlanImpact, assertValidDefinition, compareAssertions, compareBehavior, createRuntime, define, generateTestPlan, getDeclaredStates, getInitialState, getObservables, getReachableStateCount, verifyAssertions } from '@deviltea/merifold'
+import type { Assertion, AssertionDiff, AssertionReport, BehaviorDiff, Config, DiffOptions, EventOf, ObservableOf, ObservablesOf, Rename, RenameResult, SignalOf, SnapshotPredicate, StateOf, TestPlan, TestPlanImpact, TestPlanOptions } from '@deviltea/merifold'
+import { analyzeTestPlanImpact, assertValidDefinition, compareAssertions, compareBehavior, createRuntime, define, generateTestPlan, getDeclaredStates, getInitialState, getObservables, getReachableStateCount, renameConfig, verifyAssertions } from '@deviltea/merifold'
 // @ts-expect-error legacy APIs are not exported
 import { createMachine } from '@deviltea/merifold'
 import { createRuntime as createFromVue, define as defineFromVue, useRuntime } from '@deviltea/merifold/vue'
@@ -153,6 +153,21 @@ void [assertionDiff, impact]
 compareBehavior(define(config), definition)
 // @ts-expect-error a plan, not a definition, is the third argument
 analyzeTestPlanImpact(definition, definition, definition)
+
+const renames = [{ kind: 'state', from: 'idle', to: 'waiting' }] as const satisfies readonly Rename[]
+const renameResult: RenameResult = renameConfig(config, renames, { validation: { maxWork: 1000 } })
+if (renameResult.ok) {
+	const renamedDefinition = define(renameResult.config)
+	void renamedDefinition
+	// @ts-expect-error renamed configs are immutable
+	renameResult.config.id = 'other'
+}
+else {
+	const codes: readonly string[] = renameResult.diagnostics.map(d => d.code)
+	void codes
+}
+// @ts-expect-error definitions are not renameable kinds
+renameConfig(config, [{ kind: 'def', from: 'leaf', to: 'other' }])
 
 const observableDefinition = define({ ...leaf, observables: { ready: { kind: 'state', is: 'done' }, 1: { kind: 'final' } }, assertions: { finishable: { kind: 'recoverability', assert: { kind: 'observable', name: 'ready' }, within: 1 }, response: { kind: 'response', assert: { kind: 'final' }, within: 1 } } })
 assertValidDefinition(observableDefinition)
