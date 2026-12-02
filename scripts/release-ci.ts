@@ -1,3 +1,4 @@
+import type { CIMode } from './ci-gate.ts'
 import { execFileSync } from 'node:child_process'
 import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -278,29 +279,29 @@ async function main() {
 	}
 	if (command !== 'classify' || !process.env.GITHUB_OUTPUT)
 		throw new Error('Usage: release-ci.ts classify <base> <head> | verify-main <commit> | record-pr <path>')
-	let reuseCI = false
+	let mode: CIMode = 'full'
 	try {
 		const change = classifyVersionChange(before ?? '', after ?? '')
 		if (change) {
 			const run = verifyMainCI(before!)
 			console.log(`Verified version-only change: ${change.id} ${change.before} -> ${change.after}, base CI ${run}.`)
-			reuseCI = true
+			mode = 'version-only'
 		}
 	}
 	catch (error) {
 		console.log('Version-only evidence unavailable:', error instanceof Error ? error.message : error)
 	}
-	if (!reuseCI && process.env.GITHUB_EVENT_NAME === 'push' && process.env.GITHUB_REF === 'refs/heads/main') {
+	if (mode === 'full' && process.env.GITHUB_EVENT_NAME === 'push' && process.env.GITHUB_REF === 'refs/heads/main') {
 		try {
-			const evidence = await verifyMergedPullRequestCI(before ?? '', after ?? '', 45 * 60_000)
+			const evidence = await verifyMergedPullRequestCI(before ?? '', after ?? '', 5 * 60_000)
 			console.log(`Verified merged PR #${evidence.pr} CI run ${evidence.run} for exact main tree ${evidence.tree}.`)
-			reuseCI = true
+			mode = 'verified-merge'
 		}
 		catch (error) {
 			console.log('Full CI required:', error instanceof Error ? error.message : error)
 		}
 	}
-	appendFileSync(process.env.GITHUB_OUTPUT, `reuse_ci=${reuseCI}\n`)
+	appendFileSync(process.env.GITHUB_OUTPUT, `mode=${mode}\n`)
 }
 
 const entrypoint = process.argv[1]

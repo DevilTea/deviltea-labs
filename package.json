@@ -11,7 +11,7 @@
 	},
 	"scripts": {
 		"build": "pnpm -r --if-present run build",
-		"check": "pnpm run build && pnpm run lint && pnpm run typecheck && pnpm run test && pnpm run publint",
+		"check": "pnpm run build && pnpm run lint && pnpm run typecheck:workspace && pnpm run test:unit && pnpm run test:packages --latest",
 		"docs:build": "pnpm --filter docs run build",
 		"docs:dev": "pnpm --filter docs run dev",
 		"docs:preview": "pnpm --filter docs run preview",
@@ -21,11 +21,15 @@
 		"publint": "pnpm --filter @deviltea/merifold exec publint && pnpm --filter @deviltea/spec-tool exec publint",
 		"release": "tsx scripts/release.ts open",
 		"release:tag": "tsx scripts/release.ts tag",
-		"test": "pnpm run test:unit && pnpm --filter @deviltea/eslint-config run test:package && pnpm --filter @deviltea/spec-tool run test:package && pnpm --filter @deviltea/tsconfig run test:contracts && pnpm run test:fsm-package",
+		"test": "pnpm run build:packages && pnpm run test:unit && pnpm run test:packages",
 		"test:unit": "vitest run",
-		"typecheck": "pnpm -r --if-present run typecheck && pnpm --filter vue-temp-var run type-check",
+		"typecheck": "pnpm run typecheck:workspace && pnpm --filter vue-temp-var run type-check",
 		"test:mutation": "stryker run",
-		"test:fsm-package": "node scripts/test-fsm-package.mjs"
+		"test:fsm-package": "node scripts/test-fsm-package.mjs",
+		"build:packages": "pnpm -r --filter './packages/**' --if-present run build",
+		"check:runtime": "pnpm run build:packages && pnpm run test:unit --coverage.enabled=false --typecheck.enabled=false && pnpm run test:packages",
+		"test:packages": "node scripts/ci-packages.mjs",
+		"typecheck:workspace": "pnpm -r --if-present run typecheck && tsc --project tsconfig.scripts.json --noEmit"
 	},
 	"devDependencies": {
 		"@clack/prompts": "catalog:",
