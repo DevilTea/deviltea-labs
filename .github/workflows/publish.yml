@@ -12,6 +12,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
   id-token: write
 
 concurrency:
@@ -56,8 +57,15 @@ jobs:
             echo "version=$version"
           } >> "$GITHUB_OUTPUT"
 
-      - name: Verify workspace
-        run: pnpm check
+      - name: Verify successful main CI for exact release commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release-ci.ts verify-main "$(git rev-parse HEAD)"
+
+      - name: Build release package
+        env:
+          PACKAGE_PATH: ${{ steps.target.outputs.path }}
+        run: pnpm --dir "$PACKAGE_PATH" run --if-present build
 
       - name: Pack release tarball
         id: tarball
@@ -74,6 +82,12 @@ jobs:
             exit 1
           fi
           echo "path=${tarballs[0]}" >> "$GITHUB_OUTPUT"
+
+      - name: Validate exact release tarball
+        env:
+          PACKAGE_ID: ${{ steps.target.outputs.id }}
+          TARBALL: ${{ steps.tarball.outputs.path }}
+        run: node scripts/verify-release-tarball.mjs "$PACKAGE_ID" "$TARBALL"
 
       - name: Publish with npm trusted publishing
         env:

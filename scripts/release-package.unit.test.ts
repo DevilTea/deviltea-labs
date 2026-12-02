@@ -32,6 +32,10 @@ describe('release package policy', () => {
 })
 
 describe('merifold releases', () => {
+	it('keeps the registration placeholder untagged', () => {
+		expect(() => assertReleaseTagAllowed('merifold', '0.0.1'))
+			.toThrow('merifold@0.0.1 is the manual, untagged registration placeholder')
+	})
 	it('has one release identifier and rejects legacy names', () => {
 		expect(packageIds)
 			.toContain('merifold')

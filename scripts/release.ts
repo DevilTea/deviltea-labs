@@ -152,6 +152,8 @@ async function pushReleaseTag(id: string, autoConfirm: boolean) {
 	if (await remoteTagExists(tag))
 		fail(`Tag ${tag} already exists on origin; that version is already released.`)
 
+	const commit = await git('rev-parse', 'HEAD')
+	await $`node scripts/release-ci.ts verify-main ${commit}`
 	const head = await git('rev-parse', '--short', 'HEAD')
 	const subject = await git('log', '-1', '--pretty=%s')
 
