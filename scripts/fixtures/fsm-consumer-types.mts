@@ -130,6 +130,10 @@ const count: string | null = generated.denominators.transitions
 void count
 // @ts-expect-error generation requires a valid definition
 generateTestPlan(define(config))
+const effectsPlan: TestPlan = generateTestPlan(definition, { coverage: { kind: 'effects' }, includeDisabled: true, compact: true })
+void effectsPlan
+// @ts-expect-error effects coverage takes no pairs
+generateTestPlan(definition, { coverage: { kind: 'effects', pairs: [] } })
 // @ts-expect-error pair requires exactly two member keys
 generateTestPlan(definition, { coverage: { kind: 'groups', pairs: [['primary']] } })
 // @ts-expect-error immutable case paths
