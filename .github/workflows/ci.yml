@@ -145,5 +145,7 @@ jobs:
           QUALITY_RESULT: ${{ needs.quality.result }}
           RUNTIME_RESULT: ${{ needs.runtime.result }}
           ARTIFACT_RESULT: ${{ needs.artifact.result }}
-          WORKFLOW_CANCELLED: ${{ cancelled() }}
         run: node scripts/ci-gate.ts
+      - name: Reject cancelled workflow
+        if: ${{ cancelled() }}
+        run: exit 1

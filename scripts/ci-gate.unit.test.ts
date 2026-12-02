@@ -8,7 +8,6 @@ const full: CIGateInput = {
 	quality: 'success',
 	runtime: 'success',
 	artifact: 'success',
-	cancelled: 'false',
 	event: 'pull_request',
 	ref: 'refs/pull/111/merge',
 	baseRef: 'main',
@@ -26,13 +25,9 @@ describe('cI Gate', () => {
 		}
 	})
 
-	it('requires verified classification and a non-cancelled workflow in all modes', () => {
+	it('requires verified classification in all modes', () => {
 		for (const classifier of ['failure', 'skipped', 'cancelled', '']) {
 			expect(() => assertCIGate({ ...reused, mode: 'version-only', classifier }))
-				.toThrow('classification')
-		}
-		for (const cancelled of ['true', '']) {
-			expect(() => assertCIGate({ ...full, cancelled }))
 				.toThrow('classification')
 		}
 		expect(() => assertCIGate({ ...full, mode: '' }))

@@ -10,14 +10,13 @@ export interface CIGateInput {
 	quality: string
 	runtime: string
 	artifact: string
-	cancelled: string
 	event: string
 	ref: string
 	baseRef: string
 }
 
 export function assertCIGate(input: CIGateInput) {
-	if (input.cancelled !== 'false' || input.classifier !== 'success')
+	if (input.classifier !== 'success')
 		throw new Error('CI classification did not complete successfully.')
 	const mainPush = input.event === 'push' && input.ref === 'refs/heads/main'
 	const mainPR = input.event === 'pull_request' && input.baseRef === 'main'
@@ -54,7 +53,6 @@ if (entrypoint != null && resolve(entrypoint) === fileURLToPath(import.meta.url)
 		quality: env.QUALITY_RESULT ?? '',
 		runtime: env.RUNTIME_RESULT ?? '',
 		artifact: env.ARTIFACT_RESULT ?? '',
-		cancelled: env.WORKFLOW_CANCELLED ?? '',
 		event: env.GITHUB_EVENT_NAME ?? '',
 		ref: env.GITHUB_REF ?? '',
 		baseRef: env.GITHUB_BASE_REF ?? '',
