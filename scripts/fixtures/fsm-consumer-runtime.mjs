@@ -115,6 +115,11 @@ assert.equal(groupedPlan.scopes.length, 11)
 assert.deepEqual(groupedPlan.scopes[10].members, ['m0', 'm1'])
 assert.deepEqual(JSON.parse(JSON.stringify(groupedPlan)), groupedPlan)
 
+const effectsPlan = adapter.generateTestPlan(definition, { coverage: { kind: 'effects' }, includeDisabled: true })
+assert.deepEqual(effectsPlan.coverage, { kind: 'effects' })
+assert.deepEqual(effectsPlan.scopes[0].cases.map(c => [c.events, c.disabled]), [[['run'], undefined], [['run'], 'run']])
+assert.equal(core.analyzeTestPlanImpact(definition, definition, effectsPlan).unchanged, 2)
+
 const revised = core.define({ ...config, emits: {} })
 core.assertValidDefinition(revised)
 const behavior = adapter.compareBehavior(definition, revised)
