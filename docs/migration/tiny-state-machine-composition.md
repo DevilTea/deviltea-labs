@@ -1,6 +1,6 @@
-# Tiny State Machine: migration from 0.0.5
+# Merifold: migration from Tiny State Machine 0.0.5
 
-The composition API is a coordinated breaking change to Core and Vue Adapter. Upgrade both at the same version after the new release is available. Do not mix the new adapter with an old Core; they must share the same Definition registry. No automatic data migration or legacy aliases are provided.
+Merifold consolidates the two legacy packages and introduces a breaking API. Once published, replace the legacy dependencies with `@deviltea/merifold`; Vue consumers also install Vue 3.5 within the optional peer range. Use the root import for Core and `@deviltea/merifold/vue` for the adapter. Both entry points share the same Definition registry. Do not mix legacy definitions and runtimes with Merifold. No automatic data migration or legacy aliases are provided.
 
 ## Standalone models
 
@@ -22,7 +22,7 @@ console.log(machine.currentState) // 'done'
 After:
 
 ```ts
-import { assertValidDefinition, createRuntime, define } from '@deviltea/tiny-state-machine'
+import { assertValidDefinition, createRuntime, define } from '@deviltea/merifold'
 
 const definition = define({
 	kind: 'fsm',
@@ -58,11 +58,11 @@ Add a non-empty ID and the `kind` discriminator to saved Configs. Remove explici
 | `getUnreachableStates(definition, start?)` | `getUnreachableStates(fsmDefinition)`, declared state keys from root initial |
 | `getFinalStates` / `getDeadEndStates` | Iterables of reachable snapshots only |
 | `useMachine` | `useRuntime` with new readonly `isFinal` |
-| Core `schema.json` | Same export path, recursive Config schema |
+| Core `schema.json` | `@deviltea/merifold/schema.json`, recursive Config schema |
 
 ## Composition and filters
 
-Members reference raw definitions by key. A root composition with members `{ primary: 'task', secondary: 'task' }` has a snapshot such as `{ primary: 'idle', secondary: 'done' }`; these are independent instances, not nested runtime objects. See the [Core composition example](https://github.com/DevilTea/deviltea-labs/tree/main/packages/tiny-state-machine/core#composition).
+Members reference raw definitions by key. A root composition with members `{ primary: 'task', secondary: 'task' }` has a snapshot such as `{ primary: 'idle', secondary: 'done' }`; these are independent instances, not nested runtime objects. See the [Core composition example](https://github.com/DevilTea/deviltea-labs/tree/main/packages/merifold#composition).
 
 A parent only sends declared public events and routes direct member public signals. Multi-step routing is verified and committed as one macrostep. Use deep partial snapshot filters on the root transition, not dot-separated paths or intermediate trace. A handler's typed send refers to the current runtime, not its historical target snapshot.
 
@@ -72,8 +72,8 @@ Use `getInitialState(definition)` for initial state and `getReachableStateCount(
 
 ## Vue
 
-Import `useRuntime` from the Vue Adapter and pass a verified runtime. Replace comparisons like `currentState.value === 'done'` with `currentState.value.task === 'done'` or use `isFinal.value` when completion is intended. The default borrowed ownership and explicit `autoDestroy: true` option remain. Disposed bindings retain both the last state and final flag. Core and Vue versions must match exactly.
+Import `useRuntime` from `@deviltea/merifold/vue` and pass a verified runtime. Replace comparisons like `currentState.value === 'done'` with `currentState.value.task === 'done'` or use `isFinal.value` when completion is intended. The default borrowed ownership and explicit `autoDestroy: true` option remain. Disposed bindings retain both the last state and final flag. The root and Vue subpath share one package version.
 
 ## Verification
 
-Run `pnpm check` and `pnpm test:mutation`. After building both packages, `pnpm test:fsm-package` packs and installs them in a temporary independent consumer, checks matching peer manifests, imports the schema and ESM exports, verifies strict positive/negative TypeScript contracts, and executes Core/Vue composition behavior. Version bump, release tag and npm publication are separate from this migration.
+Run `pnpm check` and `pnpm test:mutation`. After building Merifold, `pnpm test:fsm-package` packs and installs it in independent consumers with and without Vue, checks optional peer metadata, imports the schema and ESM exports, verifies strict positive/negative TypeScript contracts, tests shared Core identity and plan provenance, and bundles the root for a browser without Vue. Version bump, release tag and npm publication are separate from this migration.

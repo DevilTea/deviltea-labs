@@ -3,7 +3,7 @@ import { Buffer } from 'node:buffer'
 import { performance } from 'node:perf_hooks'
 import process from 'node:process'
 // eslint-disable-next-line antfu/no-import-dist -- measure the published package build
-import { assertValidDefinition, define, generateTestPlan } from '../../packages/tiny-state-machine/core/dist/index.mjs'
+import { assertValidDefinition, define, generateTestPlan } from '../../packages/merifold/dist/index.mjs'
 
 const cycle = {
 	kind: 'fsm',

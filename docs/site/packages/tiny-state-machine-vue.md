@@ -1,5 +1,7 @@
 ---
-title: '@deviltea/tiny-state-machine-vue'
+title: Moved to Merifold
 ---
 
-<!--@include: ../../../packages/tiny-state-machine/vue/README.md-->
+# Moved to Merifold
+
+Tiny State Machine is now [Merifold](./merifold). The legacy package is retained on npm; see the migration guide for breaking API changes.

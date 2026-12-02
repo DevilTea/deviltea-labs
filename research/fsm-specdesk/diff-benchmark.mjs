@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { performance } from 'node:perf_hooks'
 import process from 'node:process'
 // eslint-disable-next-line antfu/no-import-dist -- measure the published package build
-import { analyzeTestPlanImpact, assertValidDefinition, compareAssertions, compareBehavior, define, generateTestPlan } from '../../packages/tiny-state-machine/core/dist/index.mjs'
+import { analyzeTestPlanImpact, assertValidDefinition, compareAssertions, compareBehavior, define, generateTestPlan } from '../../packages/merifold/dist/index.mjs'
 
 const cycle = { kind: 'fsm', id: 'cycle', initial: 's0', states: Object.fromEntries(Array.from({ length: 5 }, (_, i) => [`s${i}`, { on: { next: `s${(i + 1) % 5}` } }])) }
 const members = Array.from({ length: 16 }, (_, i) => `m${i}`)

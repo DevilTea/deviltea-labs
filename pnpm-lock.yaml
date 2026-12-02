@@ -202,20 +202,7 @@ importers:
         specifier: 'catalog:'
         version: 6.0.3
 
-  packages/spec-tool:
-    dependencies:
-      yaml:
-        specifier: 'catalog:'
-        version: 2.9.1
-    devDependencies:
-      tsdown:
-        specifier: 'catalog:'
-        version: 0.23.7(@volar/typescript@2.4.30(typescript@6.0.3))(@vue/language-core@3.3.14)(publint@0.3.25)(tsx@4.23.15)(typescript@6.0.3)(vue-tsc@3.3.14(typescript@6.0.3))
-      vitest:
-        specifier: 'catalog:'
-        version: 5.1.1(@types/node@26.5.1)(@vitest/coverage-v8@5.1.1)(happy-dom@20.11.2)(vite@8.3.8(@types/node@26.5.1)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
-
-  packages/tiny-state-machine/core:
+  packages/merifold:
     devDependencies:
       ajv:
         specifier: 'catalog:'
@@ -229,24 +216,22 @@ importers:
       vitest:
         specifier: 'catalog:'
         version: 5.1.1(@types/node@26.5.1)(@vitest/coverage-v8@5.1.1)(happy-dom@20.11.2)(vite@8.3.8(@types/node@26.5.1)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
-
-  packages/tiny-state-machine/vue:
-    devDependencies:
-      '@deviltea/tiny-state-machine':
-        specifier: workspace:*
-        version: link:../core
-      fast-check:
+      vue:
         specifier: 'catalog:'
-        version: 4.11.0
+        version: 3.5.46(typescript@6.0.3)
+
+  packages/spec-tool:
+    dependencies:
+      yaml:
+        specifier: 'catalog:'
+        version: 2.9.1
+    devDependencies:
       tsdown:
         specifier: 'catalog:'
         version: 0.23.7(@volar/typescript@2.4.30(typescript@6.0.3))(@vue/language-core@3.3.14)(publint@0.3.25)(tsx@4.23.15)(typescript@6.0.3)(vue-tsc@3.3.14(typescript@6.0.3))
       vitest:
         specifier: 'catalog:'
         version: 5.1.1(@types/node@26.5.1)(@vitest/coverage-v8@5.1.1)(happy-dom@20.11.2)(vite@8.3.8(@types/node@26.5.1)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
-      vue:
-        specifier: 'catalog:'
-        version: 3.5.46(typescript@6.0.3)
 
   packages/tsconfig:
     dependencies:

@@ -1,7 +1,7 @@
 import process from 'node:process'
 import { cancel, confirm, intro, isCancel, log, outro } from '@clack/prompts'
 import { $ } from 'zx'
-import { assertReleaseTagAllowed, fail, packageEntry, packageIds, releaseMembers, releaseVersion, workspaceRoot } from './release-package'
+import { assertReleaseTagAllowed, fail, packageEntry, packageIds, packageVersion, workspaceRoot } from './release-package'
 
 const REPOSITORY = 'DevilTea/deviltea-labs'
 const PUBLISH_WORKFLOW_URL = `https://github.com/${REPOSITORY}/actions/workflows/publish.yml`
@@ -67,12 +67,9 @@ async function askToProceed(message: string, autoConfirm: boolean, onCancel?: ()
 }
 
 async function openReleasePullRequest(id: string, release: string, autoConfirm: boolean) {
-	const names = releaseMembers(id)
-		.map(member => packageEntry(member).name)
-		.join(', ')
-	const manifests = releaseMembers(id)
-		.map(member => `${packageEntry(member).directory}/package.json`)
-	const previousVersion = releaseVersion(id)
+	const names = packageEntry(id).name
+	const manifests = [`${packageEntry(id).directory}/package.json`]
+	const previousVersion = packageVersion(id)
 
 	intro(`Release ${names}`)
 
@@ -89,7 +86,7 @@ async function openReleasePullRequest(id: string, release: string, autoConfirm: 
 	let branch: string
 	try {
 		await $`pnpm exec bumpp ${manifests} --current-version ${previousVersion} --release ${release} --no-commit --no-tag --no-push --yes`
-		version = releaseVersion(id)
+		version = packageVersion(id)
 		if (version === previousVersion)
 			fail(`Bumpp left ${names} at ${previousVersion}.`)
 
@@ -137,9 +134,7 @@ async function openReleasePullRequest(id: string, release: string, autoConfirm: 
 }
 
 async function pushReleaseTag(id: string, autoConfirm: boolean) {
-	const names = releaseMembers(id)
-		.map(member => packageEntry(member).name)
-		.join(', ')
+	const names = packageEntry(id).name
 
 	intro(`Tag ${names}`)
 
@@ -148,7 +143,7 @@ async function pushReleaseTag(id: string, autoConfirm: boolean) {
 	await git('switch', 'main')
 	await git('merge', '--ff-only', 'origin/main')
 
-	const version = releaseVersion(id)
+	const version = packageVersion(id)
 	assertReleaseTagAllowed(id, version)
 	const tag = `${id}@${version}`
 
@@ -190,7 +185,7 @@ try {
 	const [id, release] = operands
 
 	if (id != null)
-		releaseMembers(id)
+		packageEntry(id)
 
 	switch (command) {
 		case 'open':

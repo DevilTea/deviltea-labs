@@ -14,8 +14,7 @@ Package documentation is available at
 | `@deviltea/tsconfig` | [`packages/tsconfig`](packages/tsconfig) |
 | `@deviltea/vue-router-middleware` | [`packages/vue-router-middleware`](packages/vue-router-middleware) |
 | `vue-temp-var` | [`packages/vue-temp-var`](packages/vue-temp-var) |
-| `@deviltea/tiny-state-machine` | [`packages/tiny-state-machine/core`](packages/tiny-state-machine/core) |
-| `@deviltea/tiny-state-machine-vue` | [`packages/tiny-state-machine/vue`](packages/tiny-state-machine/vue) |
+| `@deviltea/merifold` | [`packages/merifold`](packages/merifold) |
 | `@deviltea/spec-tool` | [`packages/spec-tool`](packages/spec-tool) |
 
 ## Agent Skills
@@ -56,9 +55,7 @@ pnpm release <package> <patch|minor|major|prerelease|version>  # bump and open t
 pnpm release:tag <package>                                     # push the tag and publish
 ```
 
-For both FSM packages, use `pnpm release tiny-state-machine <release>` and
-`pnpm release:tag tiny-state-machine` once. Separate Vue releases are disabled.
-CI verifies matching manifest versions and the exact Core peer dependency.
+Merifold is released as one package; Vue is available at `@deviltea/merifold/vue`. See the first-publish procedure before creating a Merifold release tag.
 
 See [`docs/migration/release-cutover.md`](docs/migration/release-cutover.md)
 for the full procedure.

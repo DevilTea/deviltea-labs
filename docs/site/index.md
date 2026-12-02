@@ -18,6 +18,6 @@ features:
     details: Strict TypeScript presets and an opinionated ESLint flat config.
   - title: Vue utilities
     details: Router middleware and template helpers for Vue applications.
-  - title: Tiny state machines
-    details: Small, type-safe state-machine primitives with a Vue adapter.
+  - title: Merifold
+    details: Composable finite behavioral specifications, verification and execution.
 ---

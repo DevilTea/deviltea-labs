@@ -1,5 +1,5 @@
-import { defineWithStrategy } from '../../packages/tiny-state-machine/core/src/model-definition'
+import { defineWithStrategy } from '../../packages/merifold/src/core/model-definition'
 
-export * from '../../packages/tiny-state-machine/core/src/index'
+export * from '../../packages/merifold/src/core/index'
 
 export const defineExplicit = (config: unknown) => defineWithStrategy(config, {}, 'explicit')

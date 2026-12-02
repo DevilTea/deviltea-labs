@@ -15,9 +15,6 @@ README files are the canonical documentation and are rendered here directly.
   middleware for Vue Router guards.
 - [`vue-temp-var`](./vue-temp-var) — temporary template variables with Vue type
   inference.
-- [`@deviltea/tiny-state-machine`](./tiny-state-machine) — a small,
-  type-safe FSM and recursive composition core.
-- [`@deviltea/tiny-state-machine-vue`](./tiny-state-machine-vue) — Vue adapter
-  for tiny-state-machine.
+- [`@deviltea/merifold`](./merifold) — composable finite behavioral specifications, verification, runtime, and optional Vue adapter.
 - [`@deviltea/spec-tool`](./spec-tool) — Git-native engineering specification
   maintenance and collaboration tool.
