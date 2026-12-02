@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
-import * as core from '@deviltea/tiny-state-machine'
-import * as adapter from '@deviltea/tiny-state-machine-vue'
-import schema from '@deviltea/tiny-state-machine/schema.json' with { type: 'json' }
+import * as core from '@deviltea/merifold'
+import schema from '@deviltea/merifold/schema.json' with { type: 'json' }
+import * as adapter from '@deviltea/merifold/vue'
 import Ajv from 'ajv'
 import { effectScope, watch } from 'vue'
 
@@ -150,3 +150,11 @@ const renamedState = core.define({ ...leaf, states: { idle: { on: { run: 'comple
 core.assertValidDefinition(renamedState)
 assert.equal(adapter.compareBehavior(named, renamedState, { projection: 'observables' }).status, 'same')
 assert.equal(core.compareBehavior(named, renamedState).status, 'different')
+
+const fromRoot = core.define(config)
+adapter.assertValidDefinition(fromRoot)
+const fromAdapter = adapter.createRuntime(fromRoot)
+assert.deepEqual(fromAdapter.currentState, core.getInitialState(fromRoot))
+fromAdapter.destroy()
+const rootPlan = core.generateTestPlan(fromRoot)
+assert.equal(adapter.analyzeTestPlanImpact(fromRoot, fromRoot, rootPlan).status, 'complete')

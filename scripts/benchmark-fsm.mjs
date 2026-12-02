@@ -5,7 +5,7 @@ import { resolve } from 'node:path'
 import process from 'node:process'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
-const defaultModule = fileURLToPath(new URL('../packages/tiny-state-machine/core/dist/index.mjs', import.meta.url))
+const defaultModule = fileURLToPath(new URL('../packages/merifold/dist/index.mjs', import.meta.url))
 const samples = 5
 const cycle = {
 	kind: 'fsm',

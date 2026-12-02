@@ -1,8 +1,7 @@
 {
 	"extends": [
 		"./docs/site/tsconfig.json",
-		"./packages/tiny-state-machine/core/tsconfig.json",
-		"./packages/tiny-state-machine/vue/tsconfig.json"
+		"./packages/merifold/tsconfig.json"
 	],
 	"references": [
 		{

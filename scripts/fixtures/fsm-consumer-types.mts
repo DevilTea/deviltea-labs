@@ -1,11 +1,11 @@
 /* eslint-disable import/no-duplicates -- separate negative imports verify missing legacy exports */
-import type { Assertion, AssertionDiff, AssertionReport, BehaviorDiff, Config, DiffOptions, EventOf, ObservableOf, ObservablesOf, SignalOf, SnapshotPredicate, StateOf, TestPlan, TestPlanImpact, TestPlanOptions } from '@deviltea/tiny-state-machine'
-import { analyzeTestPlanImpact, assertValidDefinition, compareAssertions, compareBehavior, createRuntime, define, generateTestPlan, getDeclaredStates, getInitialState, getObservables, getReachableStateCount, verifyAssertions } from '@deviltea/tiny-state-machine'
+import type { Assertion, AssertionDiff, AssertionReport, BehaviorDiff, Config, DiffOptions, EventOf, ObservableOf, ObservablesOf, SignalOf, SnapshotPredicate, StateOf, TestPlan, TestPlanImpact, TestPlanOptions } from '@deviltea/merifold'
+import { analyzeTestPlanImpact, assertValidDefinition, compareAssertions, compareBehavior, createRuntime, define, generateTestPlan, getDeclaredStates, getInitialState, getObservables, getReachableStateCount, verifyAssertions } from '@deviltea/merifold'
 // @ts-expect-error legacy APIs are not exported
-import { createMachine } from '@deviltea/tiny-state-machine'
-import { createRuntime as createFromVue, define as defineFromVue, useRuntime } from '@deviltea/tiny-state-machine-vue'
+import { createMachine } from '@deviltea/merifold'
+import { createRuntime as createFromVue, define as defineFromVue, useRuntime } from '@deviltea/merifold/vue'
 // @ts-expect-error legacy adapter is not exported
-import { useMachine } from '@deviltea/tiny-state-machine-vue'
+import { useMachine } from '@deviltea/merifold/vue'
 
 const leaf = {
 	kind: 'fsm',
