@@ -1,11 +1,11 @@
 # SpecDesk Lifecycle spike evidence (2026-12-02)
 
-Frozen evidence from the SpecDesk Lifecycle spike that motivated [#112](https://github.com/DevilTea/deviltea-labs/issues/112). It was produced in the DevilTea/specdesk session against `@deviltea/merifold@0.1.0` and copied here unchanged, except that the nine generated `test-plan.global.json` files (about 4 MB) were removed. The notes are in Traditional Chinese, as written. This folder is excluded from lint and is not part of any package.
+Frozen evidence from the SpecDesk Lifecycle spike that motivated [#112](https://github.com/DevilTea/deviltea-labs/issues/112). It was produced in the DevilTea/specdesk session against `@deviltea/merifold@0.1.0` and copied here unchanged, except that `node_modules/`, `package-lock.json` and the nine generated `test-plan.global.json` files (about 4 MB) were omitted. The notes are in Traditional Chinese, as written. This folder is excluded from lint and is not part of any package.
 
 ## Layout
 
 - `slice-a/`: change-set lifecycle (abstract, refined and final models, comparison with the final RFC, generated Gherkin). Start with `06-comparison.md` and `07-final.model.json`.
-- `slice-b/`, `slice-c/`, `cross/`: project state, Workspace format controls, and the project × change-set composition.
+- `slice-b/`: project state. `slice-c/`: control group over RFC 20 storage and identity (trivial lifecycles). `cross/`: the project × change-set composition.
 - `sync-cost/`: cost of four representative edits (`C1`–`C4`), with `results.json` recording the merifold 0.1.0 `compareBehavior` and `analyzeTestPlanImpact` outcomes.
 - `lib/`: integration-layer prototype checks (`check`, `lint`, `escape`, `fold`, `anchors`, `gherkin`, `sync-cost`, …). `out/` holds their recorded output.
 
@@ -13,7 +13,7 @@ Frozen evidence from the SpecDesk Lifecycle spike that motivated [#112](https://
 
 ```bash
 cd research/specdesk-lifecycle-spike
-npm install @deviltea/merifold@0.1.0
+npm install --no-save --no-package-lock @deviltea/merifold@0.1.0
 node lib/check.mjs slice-a/07-final.model.json
 node lib/gherkin.mjs slice-a/08-lifecycle.resource.json slice-a/08-rules.json slice-a/09-generated
 node lib/sync-cost.mjs
