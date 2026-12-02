@@ -1,5 +1,5 @@
 /* eslint-disable import/no-duplicates -- separate negative imports verify missing legacy exports */
-import type { Assertion, AssertionDiff, AssertionReport, BehaviorDiff, Config, DiffOptions, EventOf, ObservableOf, ObservablesOf, Rename, RenameResult, SignalOf, SnapshotPredicate, StateOf, TestPlan, TestPlanImpact, TestPlanOptions } from '@deviltea/merifold'
+import type { Assertion, AssertionDiff, AssertionReport, BehaviorAlignment, BehaviorDiff, Config, DiffOptions, EventOf, ObservableOf, ObservablesOf, Rename, RenameResult, SignalOf, SnapshotPredicate, StateOf, TestPlan, TestPlanImpact, TestPlanImpactOptions, TestPlanOptions } from '@deviltea/merifold'
 import { analyzeTestPlanImpact, assertValidDefinition, compareAssertions, compareBehavior, createRuntime, define, generateTestPlan, getDeclaredStates, getInitialState, getObservables, getReachableStateCount, renameConfig, verifyAssertions } from '@deviltea/merifold'
 // @ts-expect-error legacy APIs are not exported
 import { createMachine } from '@deviltea/merifold'
@@ -153,6 +153,12 @@ void [assertionDiff, impact]
 compareBehavior(define(config), definition)
 // @ts-expect-error a plan, not a definition, is the third argument
 analyzeTestPlanImpact(definition, definition, definition)
+const projected: BehaviorAlignment = compareBehavior(definition, definition, { alignment: 'project' }).alignment
+const impactOptions = { alignment: 'project', analysis: { maxWork: 10 } } satisfies TestPlanImpactOptions
+const projectedImpact: BehaviorAlignment = analyzeTestPlanImpact(definition, definition, generated, impactOptions).alignment
+void [projected, projectedImpact]
+// @ts-expect-error alignment is exact or project
+compareBehavior(definition, definition, { alignment: 'loose' })
 
 const renames = [{ kind: 'state', from: 'idle', to: 'waiting' }] as const satisfies readonly Rename[]
 const renameResult: RenameResult = renameConfig(config, renames, { validation: { maxWork: 1000 } })
