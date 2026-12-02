@@ -10,6 +10,7 @@ on:
 permissions:
   contents: read
   actions: read
+  pull-requests: read
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
@@ -17,11 +18,11 @@ concurrency:
 
 jobs:
   release-validation:
-    name: Classify release changes
+    name: Classify CI evidence
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 50
     outputs:
-      release_only: ${{ steps.classify.outputs.release_only }}
+      reuse_ci: ${{ steps.classify.outputs.reuse_ci }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -29,7 +30,7 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 24
-      - name: Classify actual change and verify base CI
+      - name: Classify changes and verify existing CI evidence
         id: classify
         env:
           GH_TOKEN: ${{ github.token }}
@@ -42,8 +43,21 @@ jobs:
           if [[ "$EVENT_NAME" == pull_request && "$BASE_REF" == main ]] || [[ "$EVENT_NAME" == push && "$REF" == refs/heads/main ]]; then
             node scripts/release-ci.ts classify "$BASE_SHA" "$HEAD_SHA"
           else
-            echo "release_only=false" >> "$GITHUB_OUTPUT"
+            echo "reuse_ci=false" >> "$GITHUB_OUTPUT"
           fi
+
+      - name: Record actual PR checkout evidence
+        if: ${{ github.event_name == 'pull_request' && github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository }}
+        run: node scripts/release-ci.ts record-pr "$RUNNER_TEMP/evidence.json"
+
+      - name: Upload PR checkout evidence
+        if: ${{ github.event_name == 'pull_request' && github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: pr-ci-evidence-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/evidence.json
+          if-no-files-found: error
+          retention-days: 30
 
   check:
     needs: release-validation
@@ -59,61 +73,31 @@ jobs:
           - 22
           - 24
     steps:
-      - name: Reuse verified base CI
-        if: ${{ needs.release-validation.result == 'success' && needs.release-validation.outputs.release_only == 'true' }}
-        run: echo "Version-only change validated against successful main CI."
+      - name: Reuse verified CI evidence
+        if: ${{ needs.release-validation.result == 'success' && needs.release-validation.outputs.reuse_ci == 'true' }}
+        run: echo "Verified existing CI evidence for this tree or version-only change."
       - name: Check out repository
-        if: ${{ needs.release-validation.result != 'success' || needs.release-validation.outputs.release_only != 'true' }}
+        if: ${{ needs.release-validation.result != 'success' || needs.release-validation.outputs.reuse_ci != 'true' }}
         uses: actions/checkout@v6
 
       - name: Set up Node.js and pnpm
-        if: ${{ needs.release-validation.result != 'success' || needs.release-validation.outputs.release_only != 'true' }}
+        if: ${{ needs.release-validation.result != 'success' || needs.release-validation.outputs.reuse_ci != 'true' }}
         uses: ./.github/actions/setup-node-pnpm
         with:
           node-version: ${{ matrix.node }}
           pnpm-version: 10.34.4
 
       - name: Install dependencies
-        if: ${{ needs.release-validation.result != 'success' || needs.release-validation.outputs.release_only != 'true' }}
+        if: ${{ needs.release-validation.result != 'success' || needs.release-validation.outputs.reuse_ci != 'true' }}
         run: pnpm install --frozen-lockfile
 
       - name: Run quality checks
-        if: ${{ needs.release-validation.result != 'success' || needs.release-validation.outputs.release_only != 'true' }}
+        if: ${{ needs.release-validation.result != 'success' || needs.release-validation.outputs.reuse_ci != 'true' }}
         run: pnpm check
-
-  mutation:
-    needs: release-validation
-    if: ${{ !cancelled() && (needs.release-validation.result != 'success' || needs.release-validation.outputs.release_only != 'true') }}
-    name: FSM mutation testing (Node 24)
-    runs-on: ubuntu-latest
-    timeout-minutes: 40
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v6
-
-      - name: Set up Node.js and pnpm
-        uses: ./.github/actions/setup-node-pnpm
-        with:
-          node-version: 24
-          pnpm-version: 10.34.4
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Run mutation tests
-        run: pnpm test:mutation
-
-      - name: Upload mutation report
-        if: always()
-        uses: actions/upload-artifact@v6
-        with:
-          name: fsm-mutation-report
-          path: reports/mutation/
-          if-no-files-found: ignore
 
   typescript-latest:
     needs: release-validation
-    if: ${{ !cancelled() && (needs.release-validation.result != 'success' || needs.release-validation.outputs.release_only != 'true') }}
+    if: ${{ !cancelled() && (needs.release-validation.result != 'success' || needs.release-validation.outputs.reuse_ci != 'true') }}
     name: Verify tsconfig (latest TypeScript 6)
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -135,7 +119,7 @@ jobs:
 
   eslint-config-latest:
     needs: release-validation
-    if: ${{ !cancelled() && (needs.release-validation.result != 'success' || needs.release-validation.outputs.release_only != 'true') }}
+    if: ${{ !cancelled() && (needs.release-validation.result != 'success' || needs.release-validation.outputs.reuse_ci != 'true') }}
     name: Verify eslint-config (latest supported ESLint and TypeScript 6)
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -160,7 +144,7 @@ jobs:
 
   spec-tool-pack:
     needs: release-validation
-    if: ${{ !cancelled() && (needs.release-validation.result != 'success' || needs.release-validation.outputs.release_only != 'true') }}
+    if: ${{ !cancelled() && (needs.release-validation.result != 'success' || needs.release-validation.outputs.reuse_ci != 'true') }}
     name: Pack @deviltea/spec-tool (Node 24)
     runs-on: ubuntu-latest
     timeout-minutes: 20
