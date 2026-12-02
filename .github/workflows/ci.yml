@@ -20,9 +20,9 @@ jobs:
   release-validation:
     name: Classify CI evidence
     runs-on: ubuntu-latest
-    timeout-minutes: 50
+    timeout-minutes: 10
     outputs:
-      reuse_ci: ${{ steps.classify.outputs.reuse_ci }}
+      mode: ${{ steps.classify.outputs.mode }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -43,7 +43,7 @@ jobs:
           if [[ "$EVENT_NAME" == pull_request && "$BASE_REF" == main ]] || [[ "$EVENT_NAME" == push && "$REF" == refs/heads/main ]]; then
             node scripts/release-ci.ts classify "$BASE_SHA" "$HEAD_SHA"
           else
-            echo "reuse_ci=false" >> "$GITHUB_OUTPUT"
+            echo "mode=full" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Record actual PR checkout evidence
@@ -59,170 +59,91 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-  check:
+  quality:
+    name: Quality (Node 24)
     needs: release-validation
-    # Keep both existing required workspace checks active even on the fast path.
-    if: ${{ always() }}
-    name: Verify workspace (Node ${{ matrix.node }})
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        node:
-          - 22
-          - 24
-    steps:
-      - name: Reuse verified CI evidence
-        if: ${{ needs.release-validation.result == 'success' && needs.release-validation.outputs.reuse_ci == 'true' }}
-        run: echo "Verified existing CI evidence for this tree or version-only change."
-      - name: Check out repository
-        if: ${{ needs.release-validation.result != 'success' || needs.release-validation.outputs.reuse_ci != 'true' }}
-        uses: actions/checkout@v6
-
-      - name: Set up Node.js and pnpm
-        if: ${{ needs.release-validation.result != 'success' || needs.release-validation.outputs.reuse_ci != 'true' }}
-        uses: ./.github/actions/setup-node-pnpm
-        with:
-          node-version: ${{ matrix.node }}
-          pnpm-version: 10.34.4
-
-      - name: Install dependencies
-        if: ${{ needs.release-validation.result != 'success' || needs.release-validation.outputs.reuse_ci != 'true' }}
-        run: pnpm install --frozen-lockfile
-
-      - name: Run quality checks
-        if: ${{ needs.release-validation.result != 'success' || needs.release-validation.outputs.reuse_ci != 'true' }}
-        run: pnpm check
-
-  typescript-latest:
-    needs: release-validation
-    if: ${{ !cancelled() && (needs.release-validation.result != 'success' || needs.release-validation.outputs.reuse_ci != 'true') }}
-    name: Verify tsconfig (latest TypeScript 6)
+    if: ${{ needs.release-validation.outputs.mode == 'full' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v6
-
-      - name: Set up Node.js and pnpm
-        uses: ./.github/actions/setup-node-pnpm
+      - uses: actions/checkout@v6
+      - uses: ./.github/actions/setup-node-pnpm
         with:
           node-version: 24
           pnpm-version: 10.34.4
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Validate tsconfig contracts
-        run: node packages/tsconfig/scripts/test-contracts.mjs --typescript 6
-
-  eslint-config-latest:
-    needs: release-validation
-    if: ${{ !cancelled() && (needs.release-validation.result != 'success' || needs.release-validation.outputs.reuse_ci != 'true') }}
-    name: Verify eslint-config (latest supported ESLint and TypeScript 6)
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v6
-
-      - name: Set up Node.js and pnpm
-        uses: ./.github/actions/setup-node-pnpm
-        with:
-          node-version: 24
-          pnpm-version: 10.34.4
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Validate packed ESLint config
+      - run: pnpm install --frozen-lockfile
+      - name: Build, lint, typecheck, test and validate packed packages
         env:
-          ESLINT_VERSION: ^10.4.0
-          TYPESCRIPT_VERSION: '6'
-        run: pnpm --filter @deviltea/eslint-config test:package
-
-  spec-tool-pack:
-    needs: release-validation
-    if: ${{ !cancelled() && (needs.release-validation.result != 'success' || needs.release-validation.outputs.reuse_ci != 'true') }}
-    name: Pack @deviltea/spec-tool (Node 24)
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v6
-
-      - name: Set up Node.js and pnpm
-        uses: ./.github/actions/setup-node-pnpm
-        with:
-          node-version: 24
-          pnpm-version: 10.34.4
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Build @deviltea/spec-tool
-        run: pnpm --filter @deviltea/spec-tool build
-
-      - name: Pack @deviltea/spec-tool
-        working-directory: packages/spec-tool
-        run: pnpm pack --pack-destination "$GITHUB_WORKSPACE/spec-tool-tarball"
-
-      - name: Upload packed tarball
+          CI_SPEC_TARBALL_DIR: ${{ runner.temp }}/spec-tool-tarball
+        run: pnpm check
+      - name: Upload Node 24 Spec Tool artifact
         uses: actions/upload-artifact@v6
         with:
           name: spec-tool-tarball
-          path: spec-tool-tarball/*.tgz
+          path: ${{ runner.temp }}/spec-tool-tarball/*.tgz
           if-no-files-found: error
           retention-days: 1
 
-  spec-tool-cli:
-    name: Packed-consumer CLI (${{ matrix.os }}, Node ${{ matrix.node }})
-    needs: [release-validation, spec-tool-pack]
-    if: ${{ !cancelled() && needs.spec-tool-pack.result == 'success' }}
-    runs-on: ${{ matrix.os }}
+  runtime:
+    name: Runtime (Node 22)
+    needs: release-validation
+    if: ${{ needs.release-validation.outputs.mode == 'full' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        os:
-          - ubuntu-latest
-        node:
-          - 22
-          - 24
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v6
-
-      - name: Set up Node.js and pnpm
-        uses: ./.github/actions/setup-node-pnpm
+      - uses: actions/checkout@v6
+      - uses: ./.github/actions/setup-node-pnpm
         with:
-          node-version: ${{ matrix.node }}
+          node-version: 22
           pnpm-version: 10.34.4
+      - run: pnpm install --frozen-lockfile
+      - name: Build and verify runtime and packed consumers
+        run: pnpm check:runtime
 
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Download packed tarball
-        uses: actions/download-artifact@v6
+  artifact:
+    name: Node 24 artifact on Node 22
+    needs: [release-validation, quality]
+    if: ${{ needs.release-validation.outputs.mode == 'full' && needs.quality.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ./.github/actions/setup-node-pnpm
+        with:
+          node-version: 22
+          pnpm-version: 10.34.4
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v6
         with:
           name: spec-tool-tarball
           path: spec-tool-tarball
-
-      - name: Locate packed tarball
-        id: tarball
+      - name: Validate the exact Node 24 tarball on Node 22
         shell: bash
         run: |
-          tarball="$(find spec-tool-tarball -maxdepth 2 -name '*.tgz' | head -n 1)"
-          if [ -z "$tarball" ]; then
-            echo "No tarball found under spec-tool-tarball/" >&2
+          tarballs=("$GITHUB_WORKSPACE"/spec-tool-tarball/*.tgz)
+          if [ "${#tarballs[@]}" -ne 1 ] || [ ! -f "${tarballs[0]}" ]; then
+            echo "Expected exactly one Spec Tool tarball" >&2
             exit 1
           fi
+          SPEC_SMOKE_TARBALL="${tarballs[0]}" node packages/spec-tool/test/package-smoke.mjs
 
-          absolute_directory="$(cd "$(dirname "$tarball")" && pwd)"
-          echo "path=$absolute_directory/$(basename "$tarball")" >> "$GITHUB_OUTPUT"
-
-      - name: Run packed-consumer CLI smoke test
+  gate:
+    name: CI Gate
+    needs: [release-validation, quality, runtime, artifact]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Require successful checks or verified reuse
         env:
-          SPEC_SMOKE_TARBALL: ${{ steps.tarball.outputs.path }}
-        run: node packages/spec-tool/test/package-smoke.mjs
+          CI_MODE: ${{ needs.release-validation.outputs.mode }}
+          CLASSIFIER_RESULT: ${{ needs.release-validation.result }}
+          QUALITY_RESULT: ${{ needs.quality.result }}
+          RUNTIME_RESULT: ${{ needs.runtime.result }}
+          ARTIFACT_RESULT: ${{ needs.artifact.result }}
+          WORKFLOW_CANCELLED: ${{ cancelled() }}
+        run: node scripts/ci-gate.ts
