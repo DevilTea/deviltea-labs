@@ -76,6 +76,24 @@ authorized first-publish procedure, verify the installed registry artifact
 Do not deprecate either legacy package until the new registry artifact passes
 verification. Do not create a tag for a version already manually published.
 
+## Release CI policy
+
+A release-only change is a forward stable version bump in exactly one known package manifest. The classifier compares the actual Git trees and accepts only the version field replacement (including unchanged file mode, lockfile, dependencies and all other bytes). Prereleases, formatting changes, and any other edits take the full CI path on PRs. The base must have a successful CI workflow run for its exact SHA on a push to main. Missing, failed or unavailable evidence takes the full CI path; the branch name is not evidence. The same rule applies to PR merge trees and main pushes. Required workspace check names remain unchanged and their jobs run even on the fast path. Ordinary PRs and manual CI dispatch retain the full Linux test matrix (Node 22 and 24).
+
+On PRs from this repository targeting main, the classifier records the actual synthetic merge checkout, Git tree, PR head, run ID and run attempt in a GitHub Actions artifact. On a single main merge/squash push, CI may reuse the latest matching PR run only when the GitHub API identifies the merged PR for the exact main commit, the evidence belongs to that run and attempt, the tested Git tree equals the main tree, and the entire source workflow succeeds. This includes the non-required ESLint compatibility job, but not separate optional workflows. If that PR run is still executing, the classifier waits for the same attempt for up to 45 minutes instead of starting duplicate suites. Missing/expired evidence, changed attempts, unmatched trees, forks, multi-commit pushes, failed CI or timeouts fall back to full Linux CI. This wait occupies a lightweight Linux runner; to avoid even that cost, merge only after PR CI finishes. Required check names and branch rules are unchanged.
+
+A successful fast-path main run may serve as evidence for a subsequent version-only change because it validated the preceding main CI. The release tag command and publish workflow independently require successful CI evidence for the exact main commit. Missing evidence blocks publishing; it does not trigger a duplicate workspace test run.
+
+Publish builds only the target package (JSON-only packages need no build), packs once, checks the exact tarball manifest and exports, runs Publint on that tarball, and executes the target package packed consumer contract against the same bytes. Spec Tool, Merifold, ESLint config and tsconfig reuse their existing consumer contracts; the two Vue utilities install the packed artifact with their peers and check the public runtime entry. The verified tarball is then published through OIDC.
+
+## Optional mutation testing
+
+Mutation testing runs only through the independent manual `mutation.yml` workflow or the local `pnpm test:mutation` command. It is not part of automatic PR/main CI, manual ordinary CI dispatch, merge gates or release evidence. The Stryker configuration, 90% failure threshold, report upload and 40-minute job timeout remain unchanged. Run it for substantial behavioral-model changes, test strategy changes, and targeted reviews of surviving mutants. A successful ordinary CI run does not imply that mutation testing was performed.
+
+## Platform compatibility
+
+Linux is the required automatic CI platform. macOS and Windows packed-consumer CLI checks run only via the separate `compatibility.yml` workflow dispatch, with a choice of platform and Node 22/24 (or both). They are not branch-protection gates or release CI evidence. Run them when changing Spec Tool filesystem, path, symlink, process, CLI, packaging, or supported runtime contracts. The manual workflow builds the same Linux-produced Spec Tool tarball and exercises the existing installed-consumer smoke test on the selected platforms.
+
 ## Release procedure
 
 The normal release commands require a local [GitHub CLI](https://cli.github.com)
@@ -86,16 +104,16 @@ installation authenticated with `gh auth login`.
    `prerelease`) or an exact version. The command bumps the package, commits it
    on `release/<package>/v<version>`, pushes that branch, opens its pull
    request, enables auto-merge (squash), and switches back to `main`.
-2. Wait for the pull request. It runs the full CI matrix because it is created
-   by a real account rather than `GITHUB_TOKEN`, and auto-merge squashes it into
-   `main` as soon as every required check passes. Disable auto-merge on the pull
+2. Wait for the pull request. It triggers CI because it is created by a real account rather than
+   `GITHUB_TOKEN`. Proven version-only changes take the fast path; otherwise
+   full CI runs. Auto-merge squashes the PR into `main` when required checks pass. Disable auto-merge on the pull
    request if it needs manual review instead.
 3. Run `pnpm release:tag <package>`. It fast-forwards local `main`, refuses to
-   reuse an existing tag, and pushes the annotated package-prefixed tag, for
+   reuse an existing tag or tag a commit without successful main CI, and pushes the annotated package-prefixed tag, for
    example `eslint-config@9.0.1`.
 4. **Publish package** (`publish.yml`) verifies that the tagged commit is on
-   `main`, verifies the tag and package version match, runs `pnpm check`,
-   packs the release tarball, and publishes to npm with provenance.
+   `main`, verifies the tag and package version match, checks successful main CI for the exact commit, builds the target package,
+   verifies its exact packed consumer artifact, and publishes to npm with provenance.
 
 Both commands accept `--yes` to skip their confirmation prompt. `pnpm release`
 refuses to run when the working tree is dirty, when the current branch is not

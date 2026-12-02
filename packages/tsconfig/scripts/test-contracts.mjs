@@ -158,9 +158,16 @@ const fixtures = [
 ]
 
 try {
-	const packResult = run('npm', ['pack', '--json', '--pack-destination', workspace], root)
-	const [{ filename }] = JSON.parse(packResult.stdout)
-	const tarball = join(workspace, filename)
+	const supplied = process.env.TSCONFIG_SMOKE_TARBALL
+	let tarball
+	if (supplied) {
+		tarball = resolve(supplied)
+	}
+	else {
+		const packResult = run('npm', ['pack', '--json', '--pack-destination', workspace], root)
+		const [{ filename }] = JSON.parse(packResult.stdout)
+		tarball = join(workspace, filename)
+	}
 
 	for (const fixture of fixtures)
 		await runFixture(fixture, tarball)
