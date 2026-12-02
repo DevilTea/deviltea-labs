@@ -1,0 +1,110 @@
+name: Platform compatibility
+
+on:
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: Platform to verify
+        type: choice
+        required: true
+        default: both
+        options:
+          - both
+          - macos
+          - windows
+      node:
+        description: Node.js version to verify
+        type: choice
+        required: true
+        default: both
+        options:
+          - both
+          - '22'
+          - '24'
+
+permissions:
+  contents: read
+
+jobs:
+  spec-tool-pack:
+    name: Pack Spec Tool for manual compatibility (Node 24)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+
+      - name: Set up Node.js and pnpm
+        uses: ./.github/actions/setup-node-pnpm
+        with:
+          node-version: 24
+          pnpm-version: 10.34.4
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build @deviltea/spec-tool
+        run: pnpm --filter @deviltea/spec-tool build
+
+      - name: Pack @deviltea/spec-tool
+        working-directory: packages/spec-tool
+        run: pnpm pack --pack-destination "$GITHUB_WORKSPACE/spec-tool-tarball"
+
+      - name: Upload packed tarball
+        uses: actions/upload-artifact@v6
+        with:
+          name: spec-tool-tarball
+          path: spec-tool-tarball/*.tgz
+          if-no-files-found: error
+          retention-days: 1
+
+  spec-tool-cli:
+    name: Manual packed-consumer CLI (${{ matrix.os }}, Node ${{ matrix.node }})
+    needs: spec-tool-pack
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(inputs.platform == 'both' && '["macos-latest","windows-latest"]' || (inputs.platform == 'macos' && '["macos-latest"]' || '["windows-latest"]')) }}
+        node: ${{ fromJSON(inputs.node == 'both' && '[22,24]' || (inputs.node == '22' && '[22]' || '[24]')) }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+
+      - name: Set up Node.js and pnpm
+        uses: ./.github/actions/setup-node-pnpm
+        with:
+          node-version: ${{ matrix.node }}
+          pnpm-version: 10.34.4
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Download packed tarball
+        uses: actions/download-artifact@v6
+        with:
+          name: spec-tool-tarball
+          path: spec-tool-tarball
+
+      - name: Locate packed tarball
+        id: tarball
+        shell: bash
+        run: |
+          tarball="$(find spec-tool-tarball -maxdepth 2 -name '*.tgz' | head -n 1)"
+          if [ -z "$tarball" ]; then
+            echo "No tarball found under spec-tool-tarball/" >&2
+            exit 1
+          fi
+
+          # `pwd -W` prints the native Windows form (e.g. `C:/...`) under Git
+          # Bash on windows-latest, where plain `pwd` would print an MSYS-only
+          # path that Node.js cannot resolve; it is not a valid option on
+          # Ubuntu/macOS bash, so fall back to plain `pwd` there.
+          absolute_directory="$(cd "$(dirname "$tarball")" && { pwd -W 2>/dev/null || pwd; })"
+          echo "path=$absolute_directory/$(basename "$tarball")" >> "$GITHUB_OUTPUT"
+
+      - name: Run packed-consumer CLI smoke test
+        env:
+          SPEC_SMOKE_TARBALL: ${{ steps.tarball.outputs.path }}
+        run: node packages/spec-tool/test/package-smoke.mjs

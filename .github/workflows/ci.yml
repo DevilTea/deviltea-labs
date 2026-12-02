@@ -203,8 +203,6 @@ jobs:
       matrix:
         os:
           - ubuntu-latest
-          - macos-latest
-          - windows-latest
         node:
           - 22
           - 24
@@ -237,11 +235,7 @@ jobs:
             exit 1
           fi
 
-          # `pwd -W` prints the native Windows form (e.g. `C:/...`) under Git
-          # Bash on windows-latest, where plain `pwd` would print an MSYS-only
-          # path that Node.js cannot resolve; it is not a valid option on
-          # Ubuntu/macOS bash, so fall back to plain `pwd` there.
-          absolute_directory="$(cd "$(dirname "$tarball")" && { pwd -W 2>/dev/null || pwd; })"
+          absolute_directory="$(cd "$(dirname "$tarball")" && pwd)"
           echo "path=$absolute_directory/$(basename "$tarball")" >> "$GITHUB_OUTPUT"
 
       - name: Run packed-consumer CLI smoke test
