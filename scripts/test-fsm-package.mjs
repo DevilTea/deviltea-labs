@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import process from 'node:process'
@@ -77,7 +77,11 @@ function verifyConsumer(consumer, types, runtime) {
 try {
 	const destination = join(work, 'pack')
 	mkdirSync(destination)
-	run('pnpm', ['pack', '--pack-destination', destination], pkg)
+	const supplied = process.env.MERIFOLD_SMOKE_TARBALL
+	if (supplied)
+		copyFileSync(resolve(supplied), join(destination, 'merifold.tgz'))
+	else
+		run('pnpm', ['pack', '--pack-destination', destination], pkg)
 	const files = readdirSync(destination)
 		.filter(name => name.endsWith('.tgz'))
 	assert.equal(files.length, 1)

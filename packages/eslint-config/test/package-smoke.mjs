@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process'
 import {
+	copyFileSync,
 	mkdirSync,
 	mkdtempSync,
 	readdirSync,
@@ -7,7 +8,7 @@ import {
 	writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import process from 'node:process'
 import { pathToFileURL } from 'node:url'
 
@@ -45,7 +46,11 @@ function main() {
 	const temporaryDirectory = mkdtempSync(join(tmpdir(), 'deviltea-eslint-config-'))
 
 	try {
-		run(pnpm, ['pack', '--pack-destination', temporaryDirectory])
+		const supplied = process.env.ESLINT_SMOKE_TARBALL
+		if (supplied)
+			copyFileSync(resolve(supplied), join(temporaryDirectory, 'eslint-config.tgz'))
+		else
+			run(pnpm, ['pack', '--pack-destination', temporaryDirectory])
 
 		const tarballName = readdirSync(temporaryDirectory)
 			.find(fileName => fileName.endsWith('.tgz'))
