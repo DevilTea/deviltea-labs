@@ -4,6 +4,7 @@ import deviltea from '@deviltea/eslint-config'
 export default deviltea({
 	ignores: [
 		'**/dist/**',
+		'packages/verdifold/reports/mutation/**',
 		'**/.vitepress/cache/**',
 		'**/.vitepress/dist/**',
 		'packages/spec-tool/docs/**/*.md/**',

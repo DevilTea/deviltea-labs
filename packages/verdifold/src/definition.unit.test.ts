@@ -1,11 +1,12 @@
 import type { ValidatedDefinition } from './index'
 import type { Definition, Expression, Literal, Predicate } from './types'
 import fc from 'fast-check'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { orderDiscount } from '../fixtures/order-discount'
 import { verify } from './definition'
 import { evaluateInternal } from './evaluation'
 import { createDefinition, evaluate, trace } from './index'
+import * as solver from './solver'
 import { resolveStructure } from './structure'
 
 const bool = (value: boolean): Literal => ({ type: 'boolean', value })
@@ -199,5 +200,49 @@ describe('public resource and immutable-handle regressions', () => {
 			.toMatchObject({ valid: false, status: 'invalid', diagnostics: [{ code: 'INPUT_DOMAIN_EMPTY' }] })
 		expect(verify(structure))
 			.toMatchObject({ valid: false, status: 'invalid', diagnostics: [{ code: 'INPUT_CONTRACT_UNDEFINED' }, { code: 'INPUT_DOMAIN_EMPTY' }] })
+	})
+})
+
+describe('independent verification replay safety', () => {
+	it('fails closed when a solver claims a violation that ordinary execution does not reproduce', () => {
+		const definition = resolved(decision())
+		const solve = vi.spyOn(solver, 'solve')
+		try {
+			for (const violationIndex of [0, 2]) {
+				solve.mockReset()
+				for (let index = 0; index < 3; index++) {
+					solve.mockReturnValueOnce(index === 1 || index === violationIndex
+						? { status: 'sat', witness: [] }
+						: { status: 'unsat' })
+				}
+				expect(verify(definition))
+					.toMatchObject({ valid: false, status: 'unverified', diagnostics: [{ code: 'VERIFICATION_MISMATCH', severity: 'error', path: [] }] })
+			}
+		}
+		finally {
+			solve.mockRestore()
+		}
+	})
+	it('rejects an inadmissible witness as evidence of nonemptiness or a runtime violation', () => {
+		const structure = resolved(root(bool(true), { constraints: [eq(input('x'), bool(true))] }))
+		const solve = vi.spyOn(solver, 'solve')
+		try {
+			for (const invalidIndex of [0, 1, 2]) {
+				solve.mockReset()
+				for (let index = 0; index < 3; index++) {
+					if (index === invalidIndex)
+						solve.mockReturnValueOnce({ status: 'sat', witness: [bool(false)] })
+					else if (index === 1)
+						solve.mockReturnValueOnce({ status: 'sat', witness: [bool(true)] })
+					else
+						solve.mockReturnValueOnce({ status: 'unsat' })
+				}
+				expect(verify(structure))
+					.toMatchObject({ valid: false, status: 'unverified', diagnostics: [{ code: 'VERIFICATION_MISMATCH' }] })
+			}
+		}
+		finally {
+			solve.mockRestore()
+		}
 	})
 })

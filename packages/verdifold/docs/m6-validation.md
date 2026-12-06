@@ -123,3 +123,16 @@ preservation, array accessors and nonenumerable properties, the exact depth
 limit, oversized sparse arrays, and unambiguous schema-diagnostic paths.
 All 147 package tests plus typecheck and scoped lint pass. The shape-reader
 tests were added after the first focused mutation run started.
+
+The first focused run (143 tests, exactly 1,114 mutants across structure and
+analysis) completed in 2m37s. Structure improved from 72.91% to 82.83%;
+analysis from 65.97% to 76.41%; combined 80.07%, still below 90%. The
+report is preserved at `/tmp/verdifold-m6-structure-analysis.json`.
+A workspace lint run identified the generated mutation JSON report as
+a lint input; only that report directory is excluded.
+
+Two additional fault-injection tests mock the internal solver dependency
+to supply non-replayable and inadmissible witnesses. They confirm mandatory
+verification returns unverified with VERIFICATION_MISMATCH rather than
+minting a trusted definition. There is no new public solver API.
+All 149 package tests, package typecheck and scoped lint pass.
