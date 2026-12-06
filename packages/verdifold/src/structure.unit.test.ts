@@ -283,3 +283,108 @@ describe('cycle detection differential checks', () => {
 			.toBe('structurally-valid')
 	})
 })
+
+describe('structural projection contracts', () => {
+	it('reports every declaration and reference with exact qualified paths', () => {
+		const root = decision({ binding: 'b' }, {
+			inputs: { x: { type: 'boolean' } },
+			bindings: { a: { input: 'x' }, b: call('child', { y: { binding: 'a' } }) },
+			constraints: [{ op: 'in', args: [{ input: 'x' }, [{ binding: 'a' }]] }],
+			entry: 'start',
+			nodes: {
+				start: { kind: 'branch', cases: [{ condition: { op: 'not', args: [eq({ binding: 'b' }, bool(false))] }, then: 'return' }], fallback: 'other' },
+				return: { kind: 'result', value: { binding: 'b' } },
+				other: { kind: 'result', value: bool(false) },
+			},
+			assertions: { check: { kind: 'forall', when: eq({ input: 'x' }, bool(true)), assert: eq({ result: true }, { binding: 'b' }) } },
+			defs: { child: decision({ input: 'y' }, { inputs: { y: { type: 'boolean' } } }) },
+		})
+		const result = inspectDefinition(root)
+		expect(result.status)
+			.toBe('structurally-valid')
+		if (result.status !== 'structurally-valid')
+			throw new Error('fixture failed')
+		const vertex = (kind: string, ...path: (string | number)[]) => ({ kind, path })
+		const edge = (kind: string, from: (string | number)[], to: (string | number)[], path: (string | number)[]) => ({ kind, from, to, path })
+		const start = ['nodes', 'start']
+		const ret = ['nodes', 'return']
+		const other = ['nodes', 'other']
+		const a = ['bindings', 'a']
+		const b = ['bindings', 'b']
+		const x = ['inputs', 'x']
+		const child = ['defs', 'child']
+		const childInput = [...child, 'inputs', 'y']
+		const childOutput = [...child, 'output']
+		const childResult = [...child, 'nodes', 'return']
+		const constraint = ['constraints', 0]
+		const assertion = ['assertions', 'check']
+		expect(result.graphs)
+			.toEqual({
+				controlFlow: {
+					vertices: [vertex('definition'), vertex('node', ...start), vertex('node', ...ret), vertex('node', ...other), vertex('definition', ...child), vertex('node', ...childResult)],
+					edges: [
+						edge('entry', [], start, ['entry']),
+						edge('branch', start, ret, [...start, 'cases', 0, 'then']),
+						edge('fallback', start, other, [...start, 'fallback']),
+						edge('entry', child, childResult, [...child, 'entry']),
+					],
+				},
+				decisionDependency: {
+					vertices: [vertex('definition'), vertex('definition', ...child)],
+					edges: [edge('call', [], child, b)],
+				},
+				dataDependency: {
+					vertices: [
+						vertex('output', 'output'),
+						vertex('input', ...x),
+						vertex('binding', ...a),
+						vertex('binding', ...b),
+						vertex('node', ...start),
+						vertex('node', ...ret),
+						vertex('node', ...other),
+						vertex('constraint', ...constraint),
+						vertex('assertion', ...assertion),
+						vertex('output', ...childOutput),
+						vertex('input', ...childInput),
+						vertex('node', ...childResult),
+					],
+					edges: [
+						edge('input', a, x, a),
+						edge('call', b, childOutput, b),
+						edge('binding', b, a, [...b, 'args', 'y']),
+						edge('input', constraint, x, [...constraint, 'args', 0]),
+						edge('binding', constraint, a, [...constraint, 'args', 1, 0]),
+						edge('binding', start, b, [...start, 'cases', 0, 'condition', 'args', 0, 'args', 0]),
+						edge('binding', ret, b, [...ret, 'value']),
+						edge('result', ['output'], ret, [...ret, 'value']),
+						edge('result', ['output'], other, [...other, 'value']),
+						edge('input', assertion, x, [...assertion, 'when', 'args', 0]),
+						edge('result', assertion, ['output'], [...assertion, 'assert', 'args', 0]),
+						edge('binding', assertion, b, [...assertion, 'assert', 'args', 1]),
+						edge('input', childResult, childInput, [...childResult, 'value']),
+						edge('result', childOutput, childResult, [...childResult, 'value']),
+					],
+				},
+			})
+	})
+	it('locates invalid call arguments and result references precisely', () => {
+		const source = decision(call('child', { wrong: { result: true } }), {
+			bindings: { forbidden: { result: true } },
+			constraints: [eq({ result: true }, bool(true))],
+			defs: { child: decision(bool(true), { inputs: { required: { type: 'boolean' } } }) },
+		})
+		const result = inspectDefinition(source)
+		expect(result.status)
+			.toBe('invalid')
+		expect(result.diagnostics)
+			.toMatchObject([
+				{ code: 'RESULT_OUTSIDE_ASSERTION', severity: 'error', path: ['bindings', 'forbidden'] },
+				{ code: 'RESULT_OUTSIDE_ASSERTION', severity: 'error', path: ['constraints', 0, 'args', 0] },
+				{ code: 'ARGUMENT_MISSING', severity: 'error', path: ['nodes', 'return', 'value', 'args', 'required'], related: [['defs', 'child', 'inputs', 'required']] },
+				{ code: 'ARGUMENT_UNEXPECTED', severity: 'error', path: ['nodes', 'return', 'value', 'args', 'wrong'] },
+				{ code: 'RESULT_OUTSIDE_ASSERTION', severity: 'error', path: ['nodes', 'return', 'value', 'args', 'wrong'] },
+			])
+		expect(result.diagnostics.every(diagnostic => diagnostic.message.length > 0))
+			.toBe(true)
+	})
+})

@@ -275,3 +275,78 @@ describe('analysis differential and counterfactual regressions', () => {
 			})
 	})
 })
+
+describe('analysis query boundary contracts', () => {
+	it('rejects malformed top-level queries and noncanonical target shapes without throwing', () => {
+		const validated = handle(root)
+		for (const bad of [null, undefined, {}, { kind: 'reachability', targets: null }, { kind: 'reachability', targets: {} }]) {
+			expect(analyze(validated, bad as never))
+				.toMatchObject({ status: 'invalid', results: [], diagnostics: [{ code: 'QUERY_INVALID', path: [], severity: 'error' }] })
+		}
+		const targets = [
+			null,
+			{},
+			{ path: [], invocationPath: null },
+			{ path: [], invocationPath: [[]] },
+			{ path: [], invocationPath: ['bad'] },
+			{ path: 'nodes', invocationPath: [] },
+			target(['nodes', 'check', 'cases', '0', 'then']),
+			target(['nodes', 'check', 'cases', 0, 'condition', 'args', 0]),
+			target(['nodes', 'check', 'cases', 0]),
+			target(['nodes', 'check', 'kind']),
+			target(['entry']),
+			target(['nodes', 'check', 'cases', 0, 'then', 'extra']),
+		]
+		const report = analyze(validated, { kind: 'reachability', targets: targets as never })
+		expect(report.status)
+			.toBe('invalid')
+		expect(report.results)
+			.toHaveLength(targets.length)
+		for (const [index, item] of report.results.entries()) {
+			expect(item)
+				.toMatchObject({ target: targets[index], kind: 'reachability', verdict: 'query-error', diagnostic: { code: 'QUERY_INVALID', severity: 'error', path: [] } })
+			expect(item).not.toHaveProperty('vacuous')
+		}
+		expect(report.diagnostics)
+			.toEqual(report.results.map(item => 'diagnostic' in item ? item.diagnostic : null))
+	})
+	it('distinguishes fallback, predicates, branch edges and assertion declarations', () => {
+		const validated = handle({ ...root, assertions: { checked: { kind: 'forall', assert: xTrue } } })
+		const fallback = target(['nodes', 'check', 'fallback'])
+		const condition = tested(0)
+		const assertion = target(['assertions', 'checked'])
+		expect(analyze(validated, { kind: 'reachability', targets: [fallback, condition, assertion] }).results)
+			.toMatchObject([
+				{ target: fallback, kind: 'reachability', verdict: 'reachable', witness: { inputs: { x: bool(false) }, output: bool(false) } },
+				{ verdict: 'reachable' },
+				{ verdict: 'query-error' },
+			])
+		expect(analyze(validated, { kind: 'shadowing', targets: [fallback, condition, assertion] }).results.map(item => item.verdict))
+			.toEqual(['query-error', 'query-error', 'query-error'])
+		const report = analyze(validated, { kind: 'assertion', targets: [assertion, branch(0), target(['assertions', 'checked', 'assert'])] })
+		expect(report.status)
+			.toBe('invalid')
+		expect(report.results)
+			.toMatchObject([
+				{ target: assertion, kind: 'assertion', verdict: 'violated', vacuous: false, counterexample: { inputs: { x: bool(false) } } },
+				{ target: branch(0), kind: 'assertion', verdict: 'query-error', vacuous: 'unknown' },
+				{ verdict: 'query-error', vacuous: 'unknown' },
+			])
+		expect(report.diagnostics)
+			.toHaveLength(2)
+	})
+	it('preserves unknown assertion evidence and distinguishes invalid query priority', () => {
+		const validated = handle({ ...root, assertions: { checked: { kind: 'forall', assert: xTrue } } })
+		const assertion = target(['assertions', 'checked'])
+		const report = analyzeInternal(validated, { kind: 'assertion', targets: [assertion, branch(0)] }, 0, 0)
+		expect(report)
+			.toMatchObject({
+				status: 'invalid',
+				results: [
+					{ target: assertion, kind: 'assertion', verdict: 'unknown', vacuous: 'unknown', diagnostic: { code: 'ANALYSIS_INCOMPLETE', path: assertion.path } },
+					{ target: branch(0), kind: 'assertion', verdict: 'query-error', vacuous: 'unknown', diagnostic: { code: 'QUERY_INVALID' } },
+				],
+				diagnostics: [{ code: 'ANALYSIS_INCOMPLETE' }, { code: 'QUERY_INVALID' }],
+			})
+	})
+})

@@ -107,3 +107,13 @@ report under `reports/mutation/`. The 90% threshold remains unchanged. Do not cl
 until a run against the final source and test suite meets that threshold.
 
 No publish, push, release tag or merge has been performed.
+
+### First targeted follow-up
+
+Five additional tests cover exact graph vertices/edges and qualified paths,
+diagnostic source paths and related declarations, malformed analysis query
+and target shapes, fallback versus predicate/branch/assertion selectors,
+and mixed unknown/query-error diagnostics. All 143 package tests and the
+package typecheck pass. These tests address findings in the baseline's
+structure and analysis groups; the impact on mutation score requires a
+new run.
