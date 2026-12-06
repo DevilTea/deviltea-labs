@@ -2,7 +2,7 @@
 
 Composable, verifiable decision graphs.
 
-**M6 development preview** — not published. The R0 wire schema is accepted. Structural inspection does not grant a validated runtime handle. Synchronous semantic verification is required before public evaluation and trace. Graph projection, path enumeration, reachability, shadowing and assertions are available.
+**R0 development preview** — local M6 validation complete; not published. The R0 wire schema is accepted. Structural inspection does not grant a validated runtime handle. Synchronous semantic verification is required before public evaluation and trace. Graph projection, path enumeration, reachability, shadowing and assertions are available.
 
 See [R0 baseline](docs/r0-spec.md), [R0 wire format](docs/wire-format.md), [M2 structural inspection](docs/m2-inspection.md), [M3 evaluation](docs/m3-evaluation.md), [M4 verification](docs/m4-verification.md), and [M5 analysis](docs/m5-analysis.md).
 
@@ -41,7 +41,7 @@ Creation can return `invalid` or `unverified`; neither grants an execution
 handle. All public APIs are synchronous. Numeric literals use exact decimal
 strings, not JavaScript floating-point values. For draft inspection use
 `inspectDefinition`. See [M6 validation](docs/m6-validation.md) for verification
-evidence, resource limits, and the remaining release gate.
+evidence, resource limits, and quality-gate results.
 
 ## Branching and analysis
 

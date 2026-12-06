@@ -1,8 +1,8 @@
 # M6 — Integration and quality validation
 
-Status: in progress, no release authorization. The package remains private
-at 0.0.0. All R0 APIs are implemented; M6 is a quality gate rather than a
-feature phase.
+Status: M6 local implementation and validation complete; no release
+authorization. The package remains private at 0.0.0. All R0 APIs are
+implemented and the configured full-source mutation gate has passed.
 
 ## Commands
 
@@ -92,7 +92,7 @@ Default solver and lowering limits are work budgets, not wall-clock
 deadlines. Snapshot nesting beyond 256 returns unverified; path enumeration
 returns partial results; trace truncation does not change evaluation.
 
-## Outstanding mutation gate
+## Mutation gate history
 
 The first complete-source mutation run was started using the M5 source and
 131 tests before the additional M6 regressions. It found 3,713 mutants.
@@ -103,8 +103,7 @@ are structure (172), analysis (163), lowering (100), shape (97), and
 evaluation (70). These are triage priorities, not necessarily distinct bugs.
 The baseline JSON report is preserved in the development VM at
 `/tmp/verdifold-m5-mutation-baseline.json`; the latest run writes its own
-report under `reports/mutation/`. The 90% threshold remains unchanged. Do not claim the mutation gate has passed
-until a run against the final source and test suite meets that threshold.
+report under `reports/mutation/`. The 90% threshold remains unchanged. See the final result below.
 
 No publish, push, release tag or merge has been performed.
 
@@ -224,7 +223,7 @@ coverage, Node 24.20.0 and 22.22.1, TypeScript 6 positive/negative
 contracts and headless Chromium 153.0.8010.12. Full browser consumer:
 49,405 bytes / 16,297 bytes gzip; schema-only: 2,630 / 1,242.
 The new complete mutation run contains 3,804 mutants and passed its
-191-test initial run; its final score remains pending.
+191-test initial run; its final score is recorded in the fifth follow-up.
 
 ### Fifth targeted follow-up
 
@@ -249,7 +248,7 @@ Commit 5096c97 adds 18 regression tests across six existing test files:
 
 Package typecheck, scoped ESLint and all 209 tests passed.
 The full-source rerun against 5096c97 instrumented 3,804 mutants and
-passed the 209-test initial run. Final mutation score is pending.
+passed the 209-test initial run; the final result is recorded below.
 
 The workspace and packed-consumer checks against 5096c97 both completed
 with exit code 0: 729 tests in 51 files, no type errors, and 95.69%
@@ -263,3 +262,40 @@ malformed schema initialization or Ajv rejecting invalid schemas during
 test discovery. They are not ordinary surviving mutants; the reported
 score is Stryker's configured score, excluding these runtime errors.
 No changes to mutation configuration or score calculation were made.
+
+## Final M6 validation
+
+The full-source mutation run against 5096c97 completed with exit code 0
+in 18m38s. The **90.16%** score (90.78% covered) passes the unchanged
+90% break threshold. The 3,804 mutants comprise 3,392 killed, 25 timed
+out, 347 survived, 26 uncovered and 14 runtime errors (the latter
+excluded by Stryker's score calculation). No runtime source files or
+mutators were excluded to attain this score. The archived report is
+/tmp/verdifold-m6-full-5096c97.json.
+
+| Full-source run | Mutation score |
+| --- | ---: |
+| M5 baseline | 76.86% |
+| adc359f | 86.07% |
+| 8f38bf7 | 88.26% |
+| 5096c97 | 90.16% |
+
+The final source, tests and mutation configuration are identical to
+5096c97; subsequent commits modify documentation only. All 209 Verdifold
+tests and 729 workspace tests passed, with no type errors, 95.69%
+workspace branch coverage, and the Node/TypeScript/Chromium packed
+consumer checks reported above. The README branching example was also
+typechecked and executed against the built package.
+
+Residual risk: 347 surviving mutants and 26 uncovered mutants are
+not eliminated by this gate, and the score includes timeout detections.
+In particular analysis (83.88%), lowering (84.88%), finite theory
+(83.56%), numeric theory (88.59%) and shape (89.30%) have lower
+individual scores than the aggregate. The gate is aggregate, not a
+mathematical correctness proof or a per-file threshold. These are
+priorities for future evidence-driven improvements, not a basis for
+claiming zero defects.
+
+M6's local implementation and verification gates are complete. No push,
+merge, publication, version bump or release tag has been authorized or
+performed.
