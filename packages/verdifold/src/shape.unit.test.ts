@@ -228,3 +228,41 @@ describe('snapshot diagnostics and malformed schema variants', () => {
 		}
 	})
 })
+
+describe('actionable schema failure reasons', () => {
+	it('reports the kind of invalid JSON at its precise source path', () => {
+		const cycle: Record<string, unknown> = {}
+		cycle.self = cycle
+		const sparse: unknown[] = []
+		sparse.length = 1
+		const fixtures = [
+			[{ x: undefined }, ['x'], 'Expected a JSON value'],
+			[{ x: cycle }, ['x', 'self'], 'Cyclic JSON value'],
+			[{ x: sparse }, ['x'], 'Expected a dense JSON array without extra properties'],
+			[{ x: new Date() }, ['x'], 'Expected a plain JSON object'],
+			[{ x: { [Symbol('key')]: 0 } }, ['x'], 'JSON objects cannot have symbol keys'],
+			[{ x: Object.defineProperty({}, 'hidden', { value: true }) }, ['x', 'hidden'], 'Expected an enumerable data property'],
+		] as const
+		for (const [source, path, message] of fixtures) {
+			expect(readDefinition(source))
+				.toEqual({ diagnostic: { code: 'JSON_INVALID', severity: 'error', path, message } })
+		}
+	})
+	it('distinguishes missing properties, malformed values, and unexpected fields', () => {
+		const fixtures = [
+			[{ ...minimal, entry: '' }, ['entry'], 'String is too short'],
+			[{ ...minimal, entry: 0 }, ['entry'], 'Expected a string'],
+			[{ ...minimal, extra: true }, ['extra'], 'Unexpected property'],
+			[{ ...minimal, nodes: {} }, ['nodes'], 'Too few properties'],
+			[{ ...minimal, nodes: { a: { kind: 'result' } } }, ['nodes', 'a', 'value'], 'Missing required property'],
+			[{ ...minimal, constraints: null }, ['constraints'], 'Expected an array'],
+			[{ ...minimal, output: { type: 'enum', values: ['a', 'a'] } }, ['output', 'values'], 'Duplicate array item'],
+			[{ ...minimal, output: { type: 'enum', values: [] } }, ['output', 'values'], 'Unexpected array length'],
+			[{ ...minimal, nodes: { a: { kind: 'result', value: { type: 'integer', value: 'bad' } } } }, ['nodes', 'a', 'value', 'value'], 'String does not match the required pattern'],
+		] as const
+		for (const [source, path, message] of fixtures) {
+			expect(readDefinition(source))
+				.toEqual({ diagnostic: { code: 'SCHEMA_INVALID', severity: 'error', path, message } })
+		}
+	})
+})

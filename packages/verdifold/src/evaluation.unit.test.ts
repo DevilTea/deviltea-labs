@@ -415,3 +415,53 @@ describe('trace and isolated replay contracts', () => {
 			.toThrow(TypeError)
 	})
 })
+
+describe('invocation-specific replay and rejection provenance', () => {
+	it('selects the requested occurrence when a declaration is invoked twice', () => {
+		const child = decision({ input: 'x' }, {
+			inputs: { x: { type: 'boolean' } },
+			entry: 'choose',
+			nodes: {
+				choose: { kind: 'branch', cases: [{ condition: eq({ input: 'x' }, bool(true)), then: 'return' }], fallback: 'return' },
+				return: { kind: 'result', value: { input: 'x' } },
+			},
+			assertions: { yes: { kind: 'forall', assert: eq({ result: true }, bool(true)) } },
+		})
+		const structure = resolved(decision({ record: { first: call('child', { x: bool(true) }), second: call('child', { x: bool(false) }) } }, {
+			output: { type: 'record', fields: { first: { type: 'boolean' }, second: { type: 'boolean' } } },
+			defs: { child },
+		}))
+		const result = evaluateInternal(structure, {})
+		for (const [name, expected] of [['first', true], ['second', false]] as const) {
+			const invocationPath = [['nodes', 'return', 'value', 'record', name]]
+			expect(replayAssertion(structure, {}, { path: ['defs', 'child', 'assertions', 'yes'], invocationPath }))
+				.toEqual({ result, assertion: { status: expected ? 'satisfied' : 'violated' } })
+			expect(replayCounterfactual(structure, {}, { path: ['defs', 'child', 'nodes', 'choose', 'cases', 0, 'then'], invocationPath }))
+				.toEqual({ result, matches: expected })
+		}
+	})
+	it('records root predicate rejection without entering any body node', () => {
+		const structure = resolved(decision(bool(true), { constraints: [eq(bool(true), bool(false))] }))
+		expect(traceInternal(structure, {}))
+			.toEqual({
+				status: 'complete',
+				result: { success: false, diagnostics: [{ code: 'INPUT_CONSTRAINT', severity: 'error', path: ['constraints', 0], message: 'Input constraint is not satisfied', details: { invocationPath: [], phase: 'input', rootPhase: 'input' } }] },
+				events: [
+					{ kind: 'invocation-start', path: [], invocationPath: [] },
+					{ kind: 'predicate-evaluated', operator: 'eq', value: false, path: ['constraints', 0], invocationPath: [] },
+					{ kind: 'input-checked', path: ['inputs'], invocationPath: [], success: false },
+					{ kind: 'invocation-end', path: [], invocationPath: [], success: false },
+				],
+			})
+	})
+	it('reports resource exhaustion separately from invalid JSON without blaming an input field', () => {
+		let raw: unknown = {}
+		for (let index = 0; index < 300; index++)
+			raw = { child: raw }
+		expect(traceInternal(resolved(decision()), raw))
+			.toMatchObject({
+				result: { success: false, diagnostics: [{ code: 'INPUT_INSPECTION_LIMIT', path: ['inputs'], details: { inputPath: [], rootPhase: 'input' } }] },
+				events: [{ kind: 'invocation-start' }, { kind: 'input-checked', path: ['inputs'], success: false }, { kind: 'invocation-end', success: false }],
+			})
+	})
+})

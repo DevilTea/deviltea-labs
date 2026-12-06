@@ -246,3 +246,82 @@ describe('independent verification replay safety', () => {
 		}
 	})
 })
+
+describe('verification admission and diagnostic contracts', () => {
+	it('reports the exact origin of an empty domain and of replayed obligations', () => {
+		expect(createDefinition(root(bool(true), { constraints: [{ op: 'any', args: [] }] })))
+			.toEqual({ valid: false, status: 'invalid', diagnostics: [{ code: 'INPUT_DOMAIN_EMPTY', severity: 'error', path: ['constraints'], message: 'No raw input satisfies the input contract' }] })
+		for (const [source, code, message] of [
+			[root(bool(true), { constraints: [eq(check, bool(true))] }), 'INPUT_CONTRACT_UNDEFINED', 'Input contract evaluation fails for a raw input'],
+			[root(check), 'DECISION_NOT_TOTAL', 'Execution fails for a legal input'],
+		] as const) {
+			const result = createDefinition(source)
+			expect(result.diagnostics[0])
+				.toMatchObject({ code, message, severity: 'error', path: ['defs', 'check', 'constraints', 0] })
+		}
+		expect(createDefinition(decision()).diagnostics)
+			.toEqual([])
+	})
+	it('does not confuse a body failure with an empty legal domain', () => {
+		const structure = resolved(root(check))
+		const solve = vi.spyOn(solver, 'solve')
+		try {
+			solve.mockReturnValueOnce({ status: 'unsat' })
+				.mockReturnValueOnce({ status: 'sat', witness: [bool(false)] })
+				.mockReturnValueOnce({ status: 'unknown', reason: 'budget' })
+			expect(verify(structure))
+				.toMatchObject({ valid: false, status: 'unverified', diagnostics: [{ code: 'VERIFICATION_LIMIT' }] })
+			solve.mockReturnValueOnce({ status: 'sat', witness: [bool(false)] })
+				.mockReturnValueOnce({ status: 'sat', witness: [bool(true)] })
+				.mockReturnValueOnce({ status: 'unsat' })
+			expect(verify(structure))
+				.toMatchObject({ valid: false, status: 'unverified', diagnostics: [{ code: 'VERIFICATION_MISMATCH', message: 'Solver witness could not be independently replayed' }] })
+		}
+		finally {
+			solve.mockRestore()
+		}
+	})
+	it('rejects malformed and out-of-domain solver witnesses rather than diagnosing execution', () => {
+		const structure = resolved(root(bool(true)))
+		let deep: unknown = {}
+		for (let index = 0; index < 300; index++)
+			deep = { child: deep }
+		const solve = vi.spyOn(solver, 'solve')
+		try {
+			for (const witness of [[], [num('1')], [deep as Literal]]) {
+				solve.mockReturnValueOnce({ status: 'sat', witness })
+					.mockReturnValueOnce({ status: 'sat', witness: [bool(true)] })
+					.mockReturnValueOnce({ status: 'unsat' })
+				expect(verify(structure))
+					.toMatchObject({ valid: false, status: 'unverified', diagnostics: [{ code: 'VERIFICATION_MISMATCH' }] })
+			}
+		}
+		finally {
+			solve.mockRestore()
+		}
+	})
+	it('does not disguise programming errors as exhausted proof budgets', () => {
+		const error = new TypeError('unexpected solver fault')
+		const solve = vi.spyOn(solver, 'solve')
+			.mockImplementation(() => { throw error })
+		try {
+			expect(() => verify(resolved(decision())))
+				.toThrow(error)
+			expect(() => createDefinition(decision()))
+				.toThrow(error)
+		}
+		finally {
+			solve.mockRestore()
+		}
+	})
+	it('returns no execution events for untrusted handles', () => {
+		const forged = {} as ValidatedDefinition
+		const result = { success: false, diagnostics: [{ code: 'DEFINITION_NOT_VALIDATED', severity: 'error', path: [], message: 'Execution requires a trusted validated definition' }] }
+		expect(evaluate(forged, {}))
+			.toEqual(result)
+		expect(trace(forged, {}))
+			.toEqual({ result, status: 'complete', events: [] })
+		expect(createDefinition(null).diagnostics)
+			.toHaveLength(1)
+	})
+})

@@ -2,6 +2,7 @@ import type { EffectiveCondition, ValidatedDefinition } from './index'
 import type { Definition, Predicate } from './types'
 import { describe, expect, it } from 'vitest'
 import { orderDiscount } from '../fixtures/order-discount'
+import { validPath } from './graph'
 import { createDefinition, getGraph, getPaths, inspectDefinition } from './index'
 
 const condition: Predicate = { op: 'eq', args: [{ input: 'x' }, { type: 'boolean', value: true }] }
@@ -139,5 +140,72 @@ describe('path query diagnostics and work limits', () => {
 			.toMatchObject([{ code: 'PATH_LIMIT' }])
 		expect(report.paths[0]!.nodes)
 			.toHaveLength(151)
+	})
+})
+
+describe('source path and projection contracts', () => {
+	it('accepts only dense paths of strings and nonnegative safe integer indices', () => {
+		for (const path of [[], [''], ['defs', 'child', 'cases', 0], [Number.MAX_SAFE_INTEGER]]) {
+			expect(validPath(path))
+				.toBe(true)
+		}
+		const sparse: unknown[] = []
+		sparse.length = 1
+		const inherited = Array.from({ length: 1 })
+		delete inherited[0]
+		Object.setPrototypeOf(inherited, { 0: 'inherited' })
+		for (const path of [null, {}, 'path', [false], [null], [undefined], [-1], [0.5], [Number.MAX_SAFE_INTEGER + 1], [Infinity], Array.from({ length: 1 })
+			.fill(undefined), sparse, inherited]) {
+			expect(validPath(path))
+				.toBe(false)
+		}
+	})
+	it('reports each distinct predicate at its declaration path across sequential decisions', () => {
+		const source: Definition = {
+			inputs: { x: { type: 'boolean' }, y: { type: 'boolean' } },
+			output: { type: 'boolean' },
+			entry: 'first',
+			nodes: {
+				first: { kind: 'branch', cases: [{ condition, then: 'second' }], fallback: 'second' },
+				second: { kind: 'branch', cases: [{ condition: { op: 'eq', args: [{ input: 'y' }, { type: 'boolean', value: true }] }, then: 'yes' }], fallback: 'no' },
+				yes: { kind: 'result', value: { type: 'boolean', value: true } },
+				no: { kind: 'result', value: { type: 'boolean', value: false } },
+			},
+		}
+		const report = getPaths(handle(source))
+		expect(report.diagnostics)
+			.toEqual([])
+		expect(report.conditions.filter(item => item.kind === 'predicate'))
+			.toEqual([
+				{ kind: 'predicate', path: ['nodes', 'first', 'cases', 0, 'condition'] },
+				{ kind: 'predicate', path: ['nodes', 'second', 'cases', 0, 'condition'] },
+			])
+		for (const x of [true, false]) {
+			for (const y of [true, false]) {
+				const truth = (id: number): boolean => {
+					const item = report.conditions[id]!
+					switch (item.kind) {
+						case 'always': return true
+						case 'predicate': return item.path[1] === 'first' ? x : y
+						case 'not': return !truth(item.operand)
+						case 'all': return item.operands.every(truth)
+					}
+				}
+				const matching = report.paths.filter(path => truth(path.condition))
+				expect(matching.map(path => path.edges))
+					.toEqual([[['entry'], x ? ['nodes', 'first', 'cases', 0, 'then'] : ['nodes', 'first', 'fallback'], y ? ['nodes', 'second', 'cases', 0, 'then'] : ['nodes', 'second', 'fallback']]])
+				expect(matching[0]!.terminal)
+					.toEqual(['nodes', y ? 'yes' : 'no'])
+			}
+		}
+	})
+	it('distinguishes unknown queries from unvalidated handles', () => {
+		const forged = {} as ValidatedDefinition
+		expect(getGraph(forged, 'control-flow'))
+			.toEqual({ success: false, diagnostics: [{ code: 'DEFINITION_NOT_VALIDATED', severity: 'error', path: [], message: 'Graph inspection requires a validated definition' }] })
+		expect(getPaths(forged).diagnostics)
+			.toEqual([{ code: 'DEFINITION_NOT_VALIDATED', severity: 'error', path: [], message: 'Path inspection requires a validated definition' }])
+		expect(getGraph(handle(), 'invalid' as never))
+			.toEqual({ success: false, diagnostics: [{ code: 'QUERY_INVALID', severity: 'error', path: [], message: 'Unknown graph projection' }] })
 	})
 })

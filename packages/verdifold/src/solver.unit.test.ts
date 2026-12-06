@@ -232,3 +232,29 @@ describe('shared symbolic DAG search', () => {
 		check([boolean], and(shared, not(shared)), 'unsat')
 	})
 })
+
+describe('solver query invariants', () => {
+	it('rejects incompatible sorts instead of silently inferring a model', () => {
+		for (const [formula, message] of [
+			[integral(b(true)), 'Integrality requires numeric term'],
+			[member(i('1'), ['a']), 'Membership requires enum term'],
+			[eq(b(true), e('a')), 'Incompatible theory sorts'],
+			[lt(b(true), b(false)), 'Ordering requires numeric terms'],
+		] as const) {
+			expect(() => solve({ variables: [], formula }))
+				.toThrow(new TypeError(message))
+		}
+		for (const budget of [-1, 0.5, Infinity, Number.MAX_SAFE_INTEGER + 1]) {
+			expect(() => solve({ variables: [], formula: true }, budget))
+				.toThrow(new TypeError('maxWork must be a nonnegative safe integer'))
+		}
+	})
+	it('charges for unbounded literal and enum domain size, even with a single atom', () => {
+		const value = '9'.repeat(2000)
+		expect(solve({ variables: [number], formula: eq(v(0), i(value)) }, 100))
+			.toEqual({ status: 'unknown', reason: 'budget' })
+		const values = Array.from({ length: 2000 }, (_, i) => String(i))
+		expect(solve({ variables: [{ type: 'enum', values }], formula: member(v(0), values) }, 100))
+			.toEqual({ status: 'unknown', reason: 'budget' })
+	})
+})

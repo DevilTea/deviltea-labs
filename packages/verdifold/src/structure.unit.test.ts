@@ -463,3 +463,35 @@ describe('type and cycle diagnostic contracts', () => {
 			])
 	})
 })
+
+describe('record type diagnostics and incomplete inspection', () => {
+	it('distinguishes record shape incompatibilities from missing references', () => {
+		const path = ['nodes', 'return', 'value']
+		const fixtures = [
+			[decision({ record: {} }), 'TYPE_INCOMPATIBLE', path, 'Scalar and record domains are incompatible'],
+			[decision(bool(true), { output: { type: 'record', fields: {} } }), 'TYPE_INCOMPATIBLE', path, 'Scalar and record domains are incompatible'],
+			[decision({ record: { nested: { record: {} } } }), 'RECORD_NESTED', [...path, 'record', 'nested'], 'Record fields must be scalar'],
+			[decision({ field: 'x', of: { record: {} } }), 'FIELD_NOT_FOUND', path, 'Record field does not exist'],
+			[decision({ field: 'x', of: bool(true) }), 'FIELD_OF_SCALAR', path, 'Field projection requires a record'],
+			[decision(bool(true), { constraints: [{ op: 'in', args: [{ record: {} }, []] }] }), 'PREDICATE_TYPE_INCOMPATIBLE', ['constraints', 0], 'Membership requires a scalar subject'],
+			[decision(bool(true), { constraints: [eq(bool(true), { record: {} })] }), 'PREDICATE_TYPE_INCOMPATIBLE', ['constraints', 0], 'Predicate operand domains are incompatible'],
+			[decision(bool(true), { constraints: [eq({ record: {} }, bool(true))] }), 'PREDICATE_TYPE_INCOMPATIBLE', ['constraints', 0], 'Predicate operand domains are incompatible'],
+		] as const
+		for (const [source, code, path, message] of fixtures) {
+			expect(inspectDefinition(source))
+				.toMatchObject({ status: 'invalid', diagnostics: [{ code, severity: 'error', path, message }] })
+		}
+	})
+	it('does not infer a partial record type when a field is unresolved', () => {
+		const result = inspectDefinition(decision({ record: { missing: { input: 'missing' } } }, { output: { type: 'record', fields: { missing: { type: 'boolean' } } } }))
+		expect(result.diagnostics.map(diagnostic => diagnostic.code))
+			.toEqual(['INPUT_NOT_FOUND'])
+	})
+	it('reports inspection limits without pretending a structural error was proven', () => {
+		let source: unknown = {}
+		for (let index = 0; index < 300; index++)
+			source = { child: source }
+		expect(inspectDefinition(source))
+			.toEqual({ status: 'incomplete', diagnostics: [{ code: 'INSPECTION_LIMIT', severity: 'error', path: [], message: 'Structural inspection exceeded its resource limit' }] })
+	})
+})
