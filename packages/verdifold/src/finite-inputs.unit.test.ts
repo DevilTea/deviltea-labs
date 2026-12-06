@@ -259,6 +259,89 @@ describe('finite and symbolic analysis differential', () => {
 		expect(analyzeFiniteTarget(structure, 'assertion', target(['assertions', 'skip'])))
 			.toMatchObject({ verdict: 'satisfied', vacuous: true })
 	})
+	it('distinguishes root exclusion, failed replay, incomplete trace and counterfactual failure', () => {
+		const structure = resolved(decision(x, {
+			entry: 'branch',
+			nodes: {
+				branch: { kind: 'branch', cases: [{ condition: eq(x, b(true)), then: 'yes' }], fallback: 'no' },
+				yes: { kind: 'result', value: b(true) },
+				no: { kind: 'result', value: b(false) },
+			},
+		}))
+		const t = target(['nodes', 'branch', 'cases', 0, 'then'])
+		const successful = { success: true as const, output: b(false), terminal: target(['nodes', 'no']) }
+		const fail = (code: string, invocationPath?: string[][]) => ({
+			success: false as const,
+			diagnostics: [{ code, severity: 'error' as const, message: 'fixture', path: [], ...(invocationPath ? { details: { invocationPath } } : {}) }],
+		})
+		const trace = vi.spyOn(evaluation, 'traceInternal')
+		const replay = vi.spyOn(evaluation, 'replayCounterfactual')
+		try {
+			trace.mockReturnValue({ status: 'complete', events: [], result: fail('INPUT_CONSTRAINT', []) })
+			expect(analyzeFiniteTarget(structure, 'reachability', t))
+				.toMatchObject({ verdict: 'unreachable' })
+			for (const failure of [fail('INPUT_CONSTRAINT', [['defs', 'child']]), fail('INPUT_CONSTRAINT'), fail('OTHER', []), { success: false as const, diagnostics: [] }]) {
+				trace.mockReturnValue({ status: 'complete', events: [], result: failure })
+				expect(analyzeFiniteTarget(structure, 'reachability', t))
+					.toBeUndefined()
+			}
+			trace.mockReturnValue({ status: 'incomplete', events: [], result: successful })
+			expect(analyzeFiniteTarget(structure, 'reachability', t))
+				.toBeUndefined()
+			trace.mockReturnValue({ status: 'complete', events: [], result: successful })
+			replay.mockReturnValue({ result: fail('OTHER') })
+			expect(analyzeFiniteTarget(structure, 'shadowing', t))
+				.toBeUndefined()
+			expect(analyzeFiniteTarget(structure, 'reachability', t))
+				.toMatchObject({ verdict: 'unreachable' })
+			replay.mockReturnValue({ result: successful, matches: true })
+			expect(analyzeFiniteTarget(structure, 'shadowing', t))
+				.toMatchObject({ verdict: 'shadowed', witness: { inputs: { x: b(false) } } })
+			replay.mockReturnValue({ result: successful, matches: false })
+			expect(analyzeFiniteTarget(structure, 'shadowing', t))
+				.toMatchObject({ verdict: 'not-shadowed' })
+			trace.mockImplementation(() => {
+				throw new RangeError('fixture')
+			})
+			expect(analyzeFiniteTarget(structure, 'reachability', t))
+				.toBeUndefined()
+			trace.mockImplementation(() => {
+				throw new Error('unexpected fixture')
+			})
+			expect(() => analyzeFiniteTarget(structure, 'reachability', t))
+				.toThrow('unexpected fixture')
+		}
+		finally {
+			trace.mockRestore()
+			replay.mockRestore()
+		}
+	})
+	it('tracks applicability separately for absent and faulting assertion replays', () => {
+		const structure = resolved(decision(x, { assertions: { a: { kind: 'forall', assert: eq(x, b(true)) } } }))
+		const t = target(['assertions', 'a'])
+		const result = { success: true as const, output: b(false), terminal: target(['nodes', 'end']) }
+		const diagnostic = { code: 'FAULT', severity: 'error' as const, path: t.path, message: 'fixture' }
+		const replay = vi.spyOn(evaluation, 'replayAssertion')
+		try {
+			replay.mockReturnValue({ result })
+			expect(analyzeFiniteTarget(structure, 'assertion', t))
+				.toMatchObject({ verdict: 'satisfied', vacuous: true })
+			replay.mockReturnValue({ result, assertion: { status: 'invalid', applicable: true, diagnostic } })
+			expect(analyzeFiniteTarget(structure, 'assertion', t))
+				.toMatchObject({ verdict: 'invalid', vacuous: false, diagnostic, witness: { inputs: { x: b(false) } } })
+			replay.mockReturnValueOnce({ result, assertion: { status: 'invalid', diagnostic } })
+				.mockReturnValueOnce({ result, assertion: { status: 'violated' } })
+			expect(analyzeFiniteTarget(structure, 'assertion', t))
+				.toMatchObject({ verdict: 'invalid', vacuous: false, diagnostic })
+			replay.mockReturnValueOnce({ result, assertion: { status: 'violated' } })
+				.mockReturnValueOnce({ result, assertion: { status: 'invalid', diagnostic } })
+			expect(analyzeFiniteTarget(structure, 'assertion', t))
+				.toMatchObject({ verdict: 'invalid', vacuous: false, diagnostic, witness: { inputs: { x: b(true) } } })
+		}
+		finally {
+			replay.mockRestore()
+		}
+	})
 	it('preserves unknown on incomplete fallback and retains invalid selectors in public reports', () => {
 		const d = decision(x, { assertions: { a: { kind: 'forall', assert: eq(x, b(true)) } } })
 		const validated = handle(d)
