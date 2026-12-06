@@ -192,3 +192,28 @@ Node 24.20.0 and 22.22.1, TypeScript 6 positive and negative contracts,
 and headless Chromium 153.0.8010.12. The bundled full API consumer is
 49,138 bytes / 16,210 bytes gzip; the schema-only result remains
 2,630 bytes / 1,242 bytes gzip.
+
+### Fourth targeted follow-up
+
+The complete mutation rerun against adc359f completed in 20m27s:
+**86.07%** (87.01% covered), 3,748 mutants, 3,188 killed, 26 timed
+out, 480 survived, 40 uncovered and 14 runtime errors. Compared to the
+M5 baseline (76.86%), the increase is 9.21 percentage points; the 90%
+break threshold is still unmet. Analysis (89 surviving, 10 uncovered),
+lowering (90 surviving, 5 uncovered), shape (55 surviving, 8 uncovered)
+and numeric theory (44 surviving, 1 uncovered) are major remaining
+groups. The full report is /tmp/verdifold-m6-full-adc359f.json.
+
+After this run, the following additional changes were made:
+- Selected schema variants now take precedence for error paths. A result
+  node missing its value previously reported the unrelated branch cases
+  property. Validation success/failure still agrees with the Ajv oracle.
+- Nested occurrence and selector tests cover every predicate operator,
+  malformed qualified call paths, unknown counterfactual/quantified
+  evidence, and incorrectly claimed assertion faults.
+- Direct symbolic tests cover unrelated negated atoms, repeated input
+  terms, and enum output narrowing failures.
+
+All 191 package tests (14 files), scoped ESLint and typecheck passed.
+The full mutation run against 8f38bf7 includes these changes and the
+numeric/finite oracle and sparse path tests added after adc359f.
