@@ -10,7 +10,7 @@ type Sort = 'numeric' | 'boolean' | 'enum'
 interface Ref { sort: Sort, index: number }
 interface Goal { formula: Formula, positive: boolean, next?: Goal }
 interface Constraint { value: SignedAtom, next?: Constraint }
-interface State { goals?: Goal, constraints?: Constraint }
+interface State { goals?: Goal, constraints?: Constraint, seen?: ReadonlyMap<Exclude<Formula, boolean>, boolean> }
 const isNumeric = (sort: Sort): boolean => sort === 'numeric'
 function sortOf(term: Term, query: SolverQuery): Sort {
 	const type = 'variable' in term ? query.variables[term.variable]!.type : term.type
@@ -119,11 +119,30 @@ export function solve(query: SolverQuery, maxWork = 2_000_000): SolverResult {
 		while (stack.length) {
 			budget.tick()
 			let current = stack.pop()!
+			// A signed goal is guaranteed by the selected alternative in this branch.
+			// Forks own snapshots; a failed alternative must not constrain siblings.
+			const seen = new Map(current.seen)
+			budget.tick(seen.size)
 			let failed = false
+			function fork(state: State): void {
+				budget.tick(seen.size + 1)
+				stack.push({ ...state, seen: new Map(seen) })
+			}
 			while (current.goals) {
 				budget.tick()
 				const { formula, positive, next } = current.goals
 				current = { ...(next ? { goals: next } : {}), ...(current.constraints ? { constraints: current.constraints } : {}) }
+				if (typeof formula !== 'boolean') {
+					const previous = seen.get(formula)
+					if (previous !== undefined) {
+						if (previous !== positive) {
+							failed = true
+							break
+						}
+						continue
+					}
+					seen.set(formula, positive)
+				}
 				if (typeof formula === 'boolean') {
 					if (formula !== positive) {
 						failed = true
@@ -145,14 +164,14 @@ export function solve(query: SolverQuery, maxWork = 2_000_000): SolverResult {
 					}
 					else {
 						for (let i = formula.args.length - 1; i > 0; i--)
-							stack.push(addGoal(current, formula.args[i]!, positive))
+							fork(addGoal(current, formula.args[i]!, positive))
 						current = addGoal(current, formula.args[0]!, positive)
 					}
 				}
 				else {
 					const atom = formula as Atom
 					if (atom.op === 'eq' && !positive && sortOf(atom.left, query) === 'numeric') {
-						stack.push(addConstraint(current, { op: 'lt', left: atom.right, right: atom.left }, true))
+						fork(addConstraint(current, { op: 'lt', left: atom.right, right: atom.left }, true))
 						current = addConstraint(current, { op: 'lt', left: atom.left, right: atom.right }, true)
 					}
 					else {

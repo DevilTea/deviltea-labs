@@ -8,10 +8,11 @@ import { solve } from './solver'
 import { SolverLimit } from './solver-types'
 import { resolveStructure } from './structure'
 
+type Snapshot<T> = T extends object ? { readonly [K in keyof T]: Snapshot<T[K]> } : T
 declare const validatedBrand: unique symbol
 export interface ValidatedDefinition {
 	readonly [validatedBrand]: true
-	readonly definition: Definition
+	readonly definition: Snapshot<Definition>
 }
 export type CreateDefinitionResult
 	= | { valid: true, status: 'valid', data: ValidatedDefinition, diagnostics: readonly Diagnostic[] }

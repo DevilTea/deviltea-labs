@@ -8,6 +8,6 @@ The R0 semantics are accepted; this document records the accepted concrete JSON 
 - Predicate: `{op,args}`. Comparisons take two expressions; `in` takes a subject and array of candidates; logical operators take predicates; not takes exactly one. Empty all/any have Boolean identity semantics, membership in an empty set is false. Evaluate in order, short circuit all/any/in. Ordered predicates are numeric only; equality requires compatible kinds.
 - Nodes: `{kind:'branch',cases:[{condition,then}],fallback}` and `{kind:'result',value}` using named node references. First-match order.
 - Named maps for definitions, bindings, nodes and assertions; constraints are an ordered predicate array. Required fields: inputs, output, entry, nodes. Other fields may be omitted, meaning empty collection. No user-defined operations or nested record output domains.
-- M1 schema can accept semantically invalid expressions (e.g. result reference in a node, incompatible comparison or undeclared identifier). M2 rejects structural errors, while M4 discharges semantic obligations. Public evaluate/createDefinition do not exist yet.
+- M1 schema can accept semantically invalid expressions (e.g. result reference in a node, incompatible comparison or undeclared identifier). M2 rejects structural errors, while M4 discharges semantic obligations. Public evaluation requires a validated definition from createDefinition.
 
 Representative example: `fixtures/order-discount.ts` (typechecked and validated by the schema). Accepted on 2026-12-06 (Asia/Taipei).

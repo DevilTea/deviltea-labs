@@ -96,3 +96,13 @@ describe('graph and structural paths', () => {
 			.toBe(false)
 	})
 })
+
+describe('public path option validation', () => {
+	it('rejects null, non-record options and runtime-invalid fields instead of treating them as defaults', () => {
+		const validated = handle()
+		for (const options of [null, false, [], { scope: null }, { maxPaths: null }, { maxPaths: 1.5 }, { maxPaths: Number.NaN }, { scope: ['defs', -1] }]) {
+			expect(getPaths(validated, options as never))
+				.toMatchObject({ status: 'invalid', paths: [], diagnostics: [{ code: 'QUERY_INVALID' }] })
+		}
+	})
+})

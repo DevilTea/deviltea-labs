@@ -23,7 +23,10 @@
 	"scripts": {
 		"build": "tsdown",
 		"test": "vitest run --config vitest.config.ts",
-		"typecheck": "tsc --project tsconfig.json --noEmit"
+		"typecheck": "tsc --project tsconfig.json --noEmit",
+		"test:mutation": "stryker run",
+		"test:package": "node tests/package-smoke.mjs",
+		"benchmark": "node tests/benchmark.mjs"
 	},
 	"devDependencies": {
 		"ajv": "catalog:",

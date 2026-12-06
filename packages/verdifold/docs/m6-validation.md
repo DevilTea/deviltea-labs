@@ -1,0 +1,109 @@
+# M6 — Integration and quality validation
+
+Status: in progress, no release authorization. The package remains private
+at 0.0.0. All R0 APIs are implemented; M6 is a quality gate rather than a
+feature phase.
+
+## Commands
+
+From the repository root:
+
+```sh
+pnpm check
+pnpm --filter @deviltea/verdifold build
+pnpm --filter @deviltea/verdifold test:package
+pnpm --filter @deviltea/verdifold benchmark
+pnpm --filter @deviltea/verdifold test:mutation
+```
+
+Set `VERDIFOLD_NODE22` to an alternate Node 22 executable and
+`VERDIFOLD_CHROMIUM` to a Chromium executable to additionally test both
+runtimes against the same packed artifact. The package smoke command extracts
+the actual local tarball into an isolated consumer, verifies exports,
+runtime behavior, positive and negative TypeScript 6 contracts, publint,
+browser bundling and tree-shaking. It does not publish or contact npm.
+Chromium execution is explicitly skipped when an executable is not supplied.
+
+Stryker uses a separate package configuration, all runtime source files,
+per-test coverage, and the existing 90% break threshold. Reports are written
+under `reports/mutation/` in the package directory. Do not lower the threshold
+or exclude source files to mask surviving behavioral mutants.
+
+## Evidence collected on 2026-12-06
+
+- Original M5 workspace check: 651 tests in 47 files, zero type errors,
+  94.52% workspace branch coverage, and all existing packed-consumer checks
+  passed.
+- Added mixed numeric/enum differential examples: 64 generated graphs with
+  eight exhaustive raw input combinations per graph. Verification and
+  invalid witnesses are compared against a finite independent oracle;
+  valid instances also check evaluation, trace equivalence, paths and
+  quantified assertions.
+- Shared signed formula memoization avoids exponential re-expansion of
+  repeated formula DAG nodes. It is branch-local; a failed alternative
+  cannot contaminate its siblings. Every skipped duplicate is logically
+  implied by the already selected signed goal. Opposite polarity is an
+  immediate contradiction. Work budgets still apply to the copies.
+- This resolves an actual regression fixture where a four-value numeric
+  input domain with a two-value enum input and a narrow child call caused
+  an existential assertion to exhaust the default solver budget. The same
+  budget now gives a conclusive answer for all 64 generated examples.
+- Independent Z3 recheck after this change: 1,500 queries, 162 SAT witnesses
+  replayed, 1,338 UNSAT, zero disagreement and zero unknown.
+- Final workspace check: 658 tests in 48 files, zero type errors, 94.59%
+  workspace branch coverage, and all existing packed-consumer checks
+  passed. Vitest excludes temporary Stryker sandboxes from discovery and
+  coverage, without excluding production code.
+- Package-local tests: 138 passed in 11 files; typecheck and scoped lint
+  passed. The typed validated snapshot is now deeply readonly as well as
+  runtime frozen. Invalid JavaScript path options are explicitly rejected.
+- Exact tarball passed Node 24.20.0 and Node 22.22.1, TypeScript 6, publint and
+  headless Chromium 153.0.8010.12. The Vite ES2022 full API consumer emitted
+  48,988 bytes / 16,159 bytes gzip; schema-only import 2,630 / 1,242 bytes.
+  Solver and analysis diagnostic sentinels are absent from schema-only output.
+  These are bundled consumer sizes, not raw npm tarball sizes.
+
+## Performance and resource checks
+
+Measured on the development VM (Ryzen 5 3600, 10 virtual CPUs, Node 24.20.0),
+one warmup then five timed samples (three for the largest decimal case).
+Mutation testing was running concurrently; times describe the observed
+workloads, not isolated production guarantees or a controlled speedup
+comparison.
+
+| Workload | Median ms | Result |
+| --- | ---: | --- |
+| Create 10-branch reconverging chain | 1.285 | valid |
+| Create 100-branch reconverging chain | 8.781 | valid |
+| Create 1,000-branch reconverging chain | 57.578 | valid |
+| Evaluate 1,000-branch chain | 3.415 | successful |
+| Trace 1,000-branch chain | 3.048 | complete, 3,005 events |
+| Reachability of last node | 15.230 | reachable |
+| Enumerate chain paths (limit 100) | 12.019 | incomplete, 99 returned (work limit) |
+| Create 500 sibling definitions in a call chain | 36.380 | valid |
+| Evaluate 500-call chain | 3.951 | successful |
+| Create dense decimal interval, scale 10,000 | 212.030 | valid |
+| Assert positivity in same interval | 267.253 | satisfied |
+| Create dense interval, scale 500,000 | 3.096 | unverified |
+
+All timings are workload-specific. Reconverging chains have exponentially
+many structural paths but checking totality does not enumerate them.
+Default solver and lowering limits are work budgets, not wall-clock
+deadlines. Snapshot nesting beyond 256 returns unverified; path enumeration
+returns partial results; trace truncation does not change evaluation.
+
+## Outstanding mutation gate
+
+The first complete-source mutation run was started using the M5 source and
+131 tests before the additional M6 regressions. It found 3,713 mutants.
+It finished in 15m43s with a **76.86%** mutation score (78.45% covered):
+2,806 killed, 37 timed out, 781 survived, 75 uncovered, 14 runtime errors.
+The 90% gate failed. The largest groups of survivors/uncovered mutants
+are structure (172), analysis (163), lowering (100), shape (97), and
+evaluation (70). These are triage priorities, not necessarily distinct bugs.
+The baseline JSON report is preserved in the development VM at
+`/tmp/verdifold-m5-mutation-baseline.json`; the latest run writes its own
+report under `reports/mutation/`. The 90% threshold remains unchanged. Do not claim the mutation gate has passed
+until a run against the final source and test suite meets that threshold.
+
+No publish, push, release tag or merge has been performed.

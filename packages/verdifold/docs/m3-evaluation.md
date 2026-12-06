@@ -1,6 +1,6 @@
 # M3 — internal evaluation and trace
 
-Status: accepted on 2026-12-06 (Asia/Taipei); implementation verified. No public execution export exists until M4 establishes semantic validity.
+Status: accepted on 2026-12-06 (Asia/Taipei); implementation verified. Public execution was enabled in M4 after establishing semantic validity.
 
 ## Runtime values
 
@@ -32,4 +32,4 @@ Each event has a source `path` and an `invocationPath` (sequence of call-site so
 
 The default internal event limit is 10,000. Lower limits (including zero) retain the exact event prefix, mark truncation explicitly and never change the result. Ordinary evaluation collects no trace. This limit is a trace storage limit, not an execution budget.
 
-M4 must establish mandatory verification and a trusted runtime handle before exporting evaluate/trace, and independently compare symbolic semantics with this evaluator. M5 will add assertion witness replay and analysis.
+M4 established mandatory verification and a trusted runtime handle before exporting evaluate/trace, and compared symbolic semantics independently with this evaluator. M5 added assertion witness replay and analysis.

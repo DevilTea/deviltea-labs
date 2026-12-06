@@ -36,4 +36,4 @@ The initial 1,500-query seed yielded 162 SAT and 1,338 UNSAT from Z3, with
 zero unknown results or disagreements and all 162 witnesses replayed.
 This is empirical cross-validation, not a formal proof of the solver.
 
-Graph lowering and validated public execution are separate remaining M4 work.
+Graph lowering and validated public execution are documented in [mandatory verification](m4-verification.md). M6 adds branch-local signed formula memoization; see [validation](m6-validation.md).

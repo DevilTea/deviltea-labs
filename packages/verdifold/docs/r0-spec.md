@@ -147,8 +147,8 @@ Solver is independent of the Decision Graph schema and evaluator. R0 includes a 
 - Encode order constraints as non-strict/strict directed edges, equality as reciprocal inequalities; branch on disequality where necessary.
 - Detect contradictory strict cycles.
 - Handle finite boolean/enum domains and exact mixed integer/decimal order constraints, including integrality and nonintegrality requirements.
-- Project dense-number constraints to integer anchors; use integer difference constraints and a suitable shortest-path/negative-cycle method (baseline Bellman–Ford).
-- Begin with recomputed closure rather than speculative incremental optimizations.
+- Project dense-number constraints to integer anchors. The original Bellman–Ford proposal was refined for the order-only theory in M4: SCC condensation detects contradictory strict cycles and a topological pass propagates exact lower bounds with integer-anchor rounding. See [solver](m4-solver.md).
+- Begin with recomputed theory closure rather than speculative incremental optimizations. M6 memoizes repeated signed formula goals within each search branch, without sharing mutable theory state across alternatives.
 - Construct actual exact witnesses; choose finite decimals within open dense intervals when needed.
 - Return SAT with witness, UNSAT, or UNKNOWN with reason. Enforce explicit resource budgets; exhausted or unsupported work never masquerades as a proof.
 
@@ -263,10 +263,10 @@ Tests provide regression evidence, not a mathematical proof of the implementatio
 
 ## 12. Implementation readiness and unresolved details
 
-Accepted: core behavioral model, synchronous API direction, dedicated solver design, validation/evaluation separation, analysis/trace design, and roadmap. M1–M3 are complete and accepted; M4 solver, mandatory verification, and validated execution are implemented, tested and accepted. M5 graph, path and analysis APIs are implemented and tested. Runtime value/trace spelling is accepted. M4 implementation details are documented in [solver](m4-solver.md) and [verification](m4-verification.md).
+Accepted: core behavioral model, synchronous API direction, dedicated solver design, validation/evaluation separation, analysis/trace design, and roadmap. M1–M3 are complete and accepted; M4 solver, mandatory verification, and validated execution are implemented, tested and accepted. M5 graph, path and analysis APIs are implemented, tested and accepted. M6 integration and performance validation is in progress. Runtime value/trace spelling is accepted. M4 implementation details are documented in [solver](m4-solver.md) and [verification](m4-verification.md).
 
 M1 resolved the serialized schema, fixtures, and decimal grammar. Concrete APIs are finalized as their respective milestones are implemented. Where a genuinely new important public contract is needed, record it as a proposed delta rather than silently approving it. Internal representation, file organization, exact data structures, and testing machinery are implementation details constrained by the above requirements.
 
-Repository/package identity is now established: Verdifold in the DevilTea Labs monorepo. M1–M5 local implementation is authorized; local commits are authorized; push, publish and merge are not authorized.
+Repository/package identity is now established: Verdifold in the DevilTea Labs monorepo. M1–M6 local implementation is authorized; local commits are authorized; push, publish and merge are not authorized.
 
-M5 concrete report and selector contracts are documented in [analysis](m5-analysis.md). Next: review M5 and proceed to M6 integration, performance, mutation and package validation. Avoid expanding R0 unless an actual inconsistency or infeasibility is discovered.
+M5 concrete report and selector contracts are documented in [analysis](m5-analysis.md). M6 validation is documented in [validation](m6-validation.md). Outstanding mutation evidence must not be described as a release-ready result. Avoid expanding R0 unless an actual inconsistency or infeasibility is discovered.

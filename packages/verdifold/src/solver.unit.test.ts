@@ -216,3 +216,19 @@ describe('independent finite-model differential tests', () => {
 		}), { numRuns: 1000, seed: 20261206 })
 	})
 })
+
+describe('shared symbolic DAG search', () => {
+	it('recognizes repeated and opposite signed goals within the same search branch', () => {
+		const shared = or(eq(v(0), i('0')), eq(v(0), i('1')))
+		const formula = and(...Array.from<Formula>({ length: 100 })
+			.fill(shared), not(shared))
+		expect(solve({ variables: [number], formula }, 10_000))
+			.toEqual({ status: 'unsat' })
+	})
+	it('does not leak signed goals from a failed alternative into a sibling search branch', () => {
+		const shared = eq(v(0), b(true))
+		check([boolean], or(and(shared, false), not(shared)), 'sat')
+		check([boolean], and(or(shared, not(shared)), not(shared)), 'sat')
+		check([boolean], and(shared, not(shared)), 'unsat')
+	})
+})

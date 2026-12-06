@@ -171,3 +171,33 @@ describe('mandatory verification and trusted execution', () => {
 		}), { numRuns: 150 })
 	})
 })
+
+describe('public resource and immutable-handle regressions', () => {
+	it('fails closed at the public snapshot depth boundary without treating exhaustion as a structural defect', () => {
+		let nested: unknown = {}
+		for (let index = 0; index < 260; index++)
+			nested = { next: nested }
+		expect(createDefinition(nested))
+			.toEqual({ valid: false, status: 'unverified', diagnostics: [{ code: 'VERIFICATION_LIMIT', severity: 'error', path: [], message: 'Mandatory verification exceeded its resource limit' }] })
+	})
+	it('returns unverified rather than admitting unsupported precision work', () => {
+		const definition = decision(input('x'), {
+			inputs: { x: { type: 'number' } },
+			output: { type: 'number' },
+			constraints: [
+				{ op: 'gt', args: [input('x'), num('0')] },
+				{ op: 'lt', args: [input('x'), num(`0.${'0'.repeat(499999)}1`)] },
+			],
+		})
+		expect(createDefinition(definition))
+			.toMatchObject({ valid: false, status: 'unverified', diagnostics: [{ code: 'VERIFICATION_LIMIT' }] })
+	})
+	it('retains a confirmed violation even if other proof obligations exceed their budgets', () => {
+		const definition = root(bool(true), { constraints: [eq(check, bool(true)), { op: 'any', args: [] }] })
+		const structure = resolved(definition)
+		expect(verify(structure, 2))
+			.toMatchObject({ valid: false, status: 'invalid', diagnostics: [{ code: 'INPUT_DOMAIN_EMPTY' }] })
+		expect(verify(structure))
+			.toMatchObject({ valid: false, status: 'invalid', diagnostics: [{ code: 'INPUT_CONTRACT_UNDEFINED' }, { code: 'INPUT_DOMAIN_EMPTY' }] })
+	})
+})

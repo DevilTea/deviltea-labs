@@ -48,13 +48,15 @@ export function getGraph(definition: ValidatedDefinition, projection: GraphProje
 
 export function getPaths(definition: ValidatedDefinition, options: PathsOptions = {}): PathsReport {
 	const structure = getStructure(definition)
-	const scopePath = options.scope ?? []
-	const maxPaths = options.maxPaths ?? 1000
 	const conditions: EffectiveCondition[] = []
 	const paths: StructuralPath[] = []
 	const invalid = (code: string, message: string): PathsReport => ({ status: 'invalid', scope: [], conditions, paths, diagnostics: [queryDiagnostic(code, message)] })
 	if (!structure)
 		return invalid('DEFINITION_NOT_VALIDATED', 'Path inspection requires a validated definition')
+	if (typeof options !== 'object' || options === null || Array.isArray(options))
+		return invalid('QUERY_INVALID', 'Invalid path options')
+	const scopePath = options.scope === undefined ? [] : options.scope
+	const maxPaths = options.maxPaths === undefined ? 1000 : options.maxPaths
 	if (!validPath(scopePath) || !Number.isSafeInteger(maxPaths) || maxPaths < 0)
 		return invalid('QUERY_INVALID', 'Invalid scope or path limit')
 	const scope = structure.scopes.find(scope => pathKey(scope.path) === pathKey(scopePath))
