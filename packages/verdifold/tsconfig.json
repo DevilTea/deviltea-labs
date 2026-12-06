@@ -1,0 +1,11 @@
+{
+	"extends": "@deviltea/tsconfig/node-bundler",
+	"compilerOptions": {
+		"noEmit": true
+	},
+	"include": [
+		"src/**/*.ts",
+		"vitest.config.ts",
+		"tsdown.config.ts"
+	]
+}

@@ -1,0 +1,285 @@
+import type { Definition, Expression, Predicate } from './types'
+import fc from 'fast-check'
+import { describe, expect, it } from 'vitest'
+import { orderDiscount } from '../fixtures/order-discount'
+import { definitionSchema, inspectDefinition } from './index'
+import { resolveStructure } from './structure'
+
+const integer = (value: string): Expression => ({ type: 'integer', value })
+const bool = (value: boolean): Expression => ({ type: 'boolean', value })
+const call = (decision: string, args: Record<string, Expression> = {}): Expression => ({ op: 'call', decision, args })
+const eq = (left: Expression, right: Expression): Predicate => ({ op: 'eq', args: [left, right] })
+function decision(value: Expression = bool(true), extras: Partial<Definition> = {}): Definition {
+	return {
+		inputs: {},
+		output: { type: 'boolean' },
+		entry: 'return',
+		nodes: { return: { kind: 'result', value } },
+		...extras,
+	}
+}
+function codes(definition: unknown): string[] {
+	return inspectDefinition(definition).diagnostics.map(diagnostic => diagnostic.code)
+}
+
+describe('inspectDefinition structural validation', () => {
+	it('returns structural information but never a validated runtime handle', () => {
+		const result = inspectDefinition(orderDiscount)
+		expect(result.status)
+			.toBe('structurally-valid')
+		expect(result.diagnostics)
+			.toEqual([])
+		expect(result).not.toHaveProperty('data')
+		if (result.status !== 'structurally-valid')
+			throw new Error('fixture failed')
+		expect(result.obligations)
+			.toEqual([])
+		expect(result.graphs.decisionDependency.edges)
+			.toContainEqual({ from: [], to: ['defs', 'eligible'], path: ['bindings', 'eligible'], kind: 'call' })
+		expect(result.graphs.controlFlow.edges)
+			.toContainEqual({ from: ['nodes', 'discount'], to: ['nodes', 'preferred'], path: ['nodes', 'discount', 'cases', 0, 'then'], kind: 'branch' })
+		expect(result.graphs.dataDependency.edges)
+			.toContainEqual({ from: ['assertions', 'nonNegative'], to: ['output'], path: ['assertions', 'nonNegative', 'assert', 'args', 0, 'of'], kind: 'result' })
+	})
+	it('retains unused declared nodes and distinct parallel edges', () => {
+		const result = inspectDefinition(decision(bool(true), { entry: 'start', nodes: {
+			start: { kind: 'branch', cases: [
+				{ condition: eq(bool(true), bool(true)), then: 'return' },
+				{ condition: eq(bool(false), bool(true)), then: 'return' },
+			], fallback: 'return' },
+			return: { kind: 'result', value: bool(true) },
+			unused: { kind: 'result', value: bool(false) },
+		} }))
+		if (result.status !== 'structurally-valid')
+			throw new Error('fixture failed')
+		expect(result.graphs.controlFlow.vertices)
+			.toContainEqual({ path: ['nodes', 'unused'], kind: 'node' })
+		expect(result.graphs.controlFlow.edges.filter(edge => edge.from[1] === 'start')
+			.map(edge => edge.path))
+			.toEqual([
+				['nodes', 'start', 'cases', 0, 'then'],
+				['nodes', 'start', 'cases', 1, 'then'],
+				['nodes', 'start', 'fallback'],
+			])
+	})
+	it('keeps graph information when schema is valid but references are broken', () => {
+		const result = inspectDefinition(decision(bool(true), { entry: 'not-there' }))
+		expect(result.status)
+			.toBe('invalid')
+		expect(result.diagnostics)
+			.toMatchObject([{ code: 'NODE_NOT_FOUND', path: ['entry'] }])
+		expect(result)
+			.toHaveProperty('graphs.controlFlow.vertices')
+		expect(result).not.toHaveProperty('data')
+	})
+	it('rejects bad references in every unused declaration', () => {
+		const result = inspectDefinition(decision(bool(true), {
+			bindings: { unused: { binding: 'missing' } },
+			defs: { unused: decision({ input: 'missing' }) },
+			nodes: { return: { kind: 'result', value: bool(true) }, unused: { kind: 'result', value: call('missing') } },
+		}))
+		expect(result.diagnostics.map(d => d.code)
+			.sort())
+			.toEqual(['BINDING_NOT_FOUND', 'DECISION_NOT_FOUND', 'INPUT_NOT_FOUND'])
+	})
+	it('resolves declarations lexically and supports forward references', () => {
+		const root = decision(call('parent'), {
+			defs: {
+				parent: decision(call('target'), { defs: { target: decision(call('helper')) } }),
+				target: decision(bool(false)),
+				helper: decision(bool(true)),
+			},
+		})
+		const result = inspectDefinition(root)
+		if (result.status !== 'structurally-valid')
+			throw new Error('fixture failed')
+		expect(result.graphs.decisionDependency.edges.map(edge => [edge.from, edge.to]))
+			.toEqual([
+				[[], ['defs', 'parent']],
+				[['defs', 'parent'], ['defs', 'parent', 'defs', 'target']],
+				[['defs', 'parent', 'defs', 'target'], ['defs', 'helper']],
+			])
+	})
+	it('resolves callee at declaration site, not call site', () => {
+		const root = decision(call('caller'), {
+			defs: {
+				caller: decision(call('shared'), { defs: { target: decision(bool(false)) } }),
+				shared: decision(call('target')),
+				target: decision(bool(true)),
+			},
+		})
+		const result = inspectDefinition(root)
+		if (result.status !== 'structurally-valid')
+			throw new Error('fixture failed')
+		expect(result.graphs.decisionDependency.edges)
+			.toContainEqual({ from: ['defs', 'shared'], to: ['defs', 'target'], path: ['defs', 'shared', 'nodes', 'return', 'value'], kind: 'call' })
+	})
+	it('rejects sibling internals and implicit parent capture', () => {
+		const root = decision(bool(true), {
+			inputs: { x: { type: 'boolean' } },
+			bindings: { x: bool(true) },
+			defs: {
+				a: decision(call('hidden'), { bindings: { parent: { binding: 'x' } }, constraints: [eq({ input: 'x' }, bool(true))] }),
+				b: decision(bool(true), { defs: { hidden: decision() } }),
+			},
+		})
+		expect(codes(root)
+			.sort())
+			.toEqual(['BINDING_NOT_FOUND', 'DECISION_NOT_FOUND', 'INPUT_NOT_FOUND'])
+	})
+	it('detects disconnected control, call and binding cycles', () => {
+		const source = decision(bool(true), {
+			bindings: { a: { binding: 'b' }, b: { binding: 'a' } },
+			defs: { a: decision(call('b')), b: decision(call('a')) },
+			nodes: { return: { kind: 'result', value: bool(true) }, unused: { kind: 'branch', cases: [{ condition: eq(bool(true), bool(true)), then: 'unused' }], fallback: 'return' } },
+		})
+		const result = inspectDefinition(source)
+		expect(result.diagnostics.map(d => d.code)
+			.sort())
+			.toEqual(['BINDING_CYCLE', 'CONTROL_FLOW_CYCLE', 'DECISION_CYCLE'])
+		expect(result.diagnostics.every(d => (d.related?.length ?? 0) >= 2))
+			.toBe(true)
+	})
+	it('detects call cycles through constraints, bindings and assertions', () => {
+		const root = decision(bool(true), {
+			defs: {
+				a: decision(bool(true), { constraints: [eq(call('b'), bool(true))] }),
+				b: decision(bool(true), { bindings: { unused: call('c') } }),
+				c: decision(bool(true), { assertions: { check: { kind: 'forall', assert: eq(call('a'), bool(true)) } } }),
+			},
+		})
+		expect(codes(root))
+			.toEqual(['DECISION_CYCLE'])
+	})
+	it('supports acyclic bindings declared in reverse order', () => {
+		const root = decision({ binding: 'a' }, { bindings: { a: { binding: 'b' }, b: { binding: 'c' }, c: bool(true) } })
+		expect(inspectDefinition(root).status)
+			.toBe('structurally-valid')
+	})
+	it('rejects missing and unexpected call arguments and incompatible types', () => {
+		const callee = decision(bool(true), { inputs: { a: { type: 'boolean' }, b: { type: 'boolean' } } })
+		const result = inspectDefinition(decision(call('callee', { a: integer('1'), extra: bool(true) }), { defs: { callee } }))
+		expect(result.diagnostics.map(d => d.code))
+			.toEqual(['ARGUMENT_MISSING', 'ARGUMENT_UNEXPECTED', 'TYPE_INCOMPATIBLE'])
+	})
+	it('records narrowing obligations rather than rejecting compatible broader domains', () => {
+		const target = decision({ input: 'x' }, { inputs: { x: { type: 'integer' } }, output: { type: 'integer' } })
+		const root = decision({ record: { count: call('target', { x: { input: 'n' } }), category: { input: 'category' } } }, {
+			inputs: { n: { type: 'number' }, category: { type: 'enum', values: ['a', 'b'] } },
+			output: { type: 'record', fields: { count: { type: 'number' }, category: { type: 'enum', values: ['a'] } } },
+			defs: { target },
+		})
+		const result = inspectDefinition(root)
+		if (result.status !== 'structurally-valid')
+			throw new Error('fixture failed')
+		expect(result.obligations)
+			.toEqual([
+				{ path: ['nodes', 'return', 'value', 'record', 'count', 'args', 'x'], actual: { type: 'number' }, expected: { type: 'integer' }, kind: 'integrality' },
+				{ path: ['nodes', 'return', 'value'], field: 'category', actual: { type: 'enum', values: ['a', 'b'] }, expected: { type: 'enum', values: ['a'] }, kind: 'enum-membership' },
+			])
+	})
+	it('allows proof-dependent narrowing even in unreachable nodes', () => {
+		const root = decision(integer('0'), {
+			output: { type: 'integer' },
+			nodes: { return: { kind: 'result', value: integer('0') }, unused: { kind: 'result', value: { type: 'number', value: '1.5' } } },
+		})
+		expect(inspectDefinition(root))
+			.toMatchObject({ status: 'structurally-valid', obligations: [{ path: ['nodes', 'unused', 'value'], kind: 'integrality' }] })
+	})
+	it('allows equal enum kinds even with disjoint sets; narrowing remains a semantic obligation', () => {
+		const root = decision({ type: 'enum', value: 'b' }, {
+			output: { type: 'enum', values: ['a'] },
+			constraints: [eq({ type: 'enum', value: 'a' }, { type: 'enum', value: 'b' })],
+		})
+		expect(inspectDefinition(root))
+			.toMatchObject({ status: 'structurally-valid', obligations: [{ kind: 'enum-membership' }] })
+	})
+	it('rejects incorrect record shapes, nested records, missing fields and scalar projections', () => {
+		expect(codes(decision({ record: { wrong: bool(true) } }, { output: { type: 'record', fields: { required: { type: 'boolean' } } } })))
+			.toEqual(['RECORD_FIELD_MISSING', 'RECORD_FIELD_UNEXPECTED'])
+		expect(codes(decision({ record: { nested: { record: {} } } })))
+			.toEqual(['RECORD_NESTED'])
+		expect(codes(decision({ field: 'x', of: { record: {} } })))
+			.toEqual(['FIELD_NOT_FOUND'])
+		expect(codes(decision({ field: 'x', of: bool(true) })))
+			.toEqual(['FIELD_OF_SCALAR'])
+		expect(codes(decision({ record: {} })))
+			.toEqual(['TYPE_INCOMPATIBLE'])
+		expect(codes(decision(bool(true), { output: { type: 'record', fields: {} } })))
+			.toEqual(['TYPE_INCOMPATIBLE'])
+	})
+	it('checks predicate types, including skipped operands and assertion guards', () => {
+		const root = decision(bool(true), {
+			constraints: [{ op: 'all', args: [eq(bool(true), bool(false)), { op: 'gt', args: [bool(false), integer('0')] }] }],
+			assertions: { check: { kind: 'forall', when: eq({ record: {} }, { record: {} }), assert: { op: 'in', args: [integer('1'), [bool(true)]] } } },
+		})
+		expect(codes(root))
+			.toEqual(['PREDICATE_TYPE_INCOMPATIBLE', 'PREDICATE_TYPE_INCOMPATIBLE', 'PREDICATE_TYPE_INCOMPATIBLE'])
+		expect(codes(decision(bool(true), { constraints: [{ op: 'in', args: [{ record: {} }, []] }] })))
+			.toEqual(['PREDICATE_TYPE_INCOMPATIBLE'])
+	})
+	it('restricts result references to assertion scope and permits assertion result guards', () => {
+		expect(codes(decision({ result: true })))
+			.toEqual(['RESULT_OUTSIDE_ASSERTION'])
+		expect(inspectDefinition(decision(bool(true), { assertions: { a: { kind: 'forall', when: eq({ result: true }, bool(true)), assert: eq({ result: true }, bool(false)) } } })).status)
+			.toBe('structurally-valid')
+	})
+	it('uses own keys only and handles prototype-named identifiers', () => {
+		const malformed = decision({ input: 'toString' })
+		expect(codes(malformed))
+			.toEqual(['INPUT_NOT_FOUND'])
+		const valid = JSON.parse('{"inputs":{"__proto__":{"type":"boolean"}},"output":{"type":"boolean"},"entry":"constructor","nodes":{"constructor":{"kind":"result","value":{"input":"__proto__"}}}}')
+		expect(inspectDefinition(valid).status)
+			.toBe('structurally-valid')
+	})
+	it('builds an immutable internal snapshot and does not expose it through inspection', () => {
+		const original = decision()
+		const resolved = resolveStructure(original)
+		if ('diagnostic' in resolved)
+			throw new Error('fixture failed')
+		expect(Object.isFrozen(resolved.structure.definition))
+			.toBe(true)
+		expect(Object.isFrozen(resolved.structure.definition.nodes.return))
+			.toBe(true)
+		expect(resolved.structure.definition).not.toBe(original)
+		expect(Object.isFrozen(definitionSchema))
+			.toBe(true)
+		expect(Object.isFrozen(definitionSchema.$defs))
+			.toBe(true)
+	})
+})
+
+describe('cycle detection differential checks', () => {
+	it('agrees with independently computed transitive reachability on generated graphs', () => {
+		fc.assert(fc.property(fc.integer({ min: 1, max: 12 })
+			.chain(size => fc.array(fc.array(fc.integer({ min: 0, max: size - 1 }), { maxLength: 5 }), { minLength: size, maxLength: size })), (adjacency) => {
+			const size = adjacency.length
+			const reach = Array.from({ length: size }, (_, i) => Array.from({ length: size }, (_, j) => adjacency[i]!.includes(j)))
+			for (let k = 0; k < size; k++) {
+				for (let i = 0; i < size; i++) {
+					for (let j = 0; j < size; j++)
+						reach[i]![j] = reach[i]![j]! || (reach[i]![k]! && reach[k]![j]!)
+				}
+			}
+			const expected = reach.some((row, i) => row[i])
+			const nodes: Record<string, Definition['nodes'][string]> = { result: { kind: 'result', value: bool(true) } }
+			for (const [index, targets] of adjacency.entries()) {
+				nodes[String(index)] = targets.length
+					? { kind: 'branch', cases: targets.map(target => ({ condition: eq(bool(true), bool(true)), then: String(target) })), fallback: 'result' }
+					: { kind: 'result', value: bool(true) }
+			}
+			const root = decision(bool(true), { entry: '0', nodes })
+			expect(codes(root)
+				.includes('CONTROL_FLOW_CYCLE'))
+				.toBe(expected)
+		}), { numRuns: 1000, seed: 20261206 })
+	})
+	it('handles long forward binding chains without recursive graph traversal', () => {
+		const bindings: Record<string, Expression> = {}
+		for (let i = 0; i < 3000; i++)
+			bindings[String(i)] = { binding: String(i + 1) }
+		bindings['3000'] = bool(true)
+		expect(inspectDefinition(decision({ binding: '0' }, { bindings })).status)
+			.toBe('structurally-valid')
+	})
+})

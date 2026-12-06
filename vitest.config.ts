@@ -17,6 +17,7 @@ export default defineConfig({
 				'packages/spec-tool/src/**/*.ts',
 				'packages/eslint-config/src/**/*.ts',
 				'packages/merifold/src/**/*.ts',
+				'packages/verdifold/src/**/*.ts',
 				'packages/vue-router-middleware/src/**/*.ts',
 				'packages/vue-temp-var/src/**/*.ts',
 				'packages/vue-temp-var/src/**/*.vue',
