@@ -3,7 +3,7 @@ import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { orderDiscount } from '../fixtures/order-discount'
 import { definitionSchema, inspectDefinition } from './index'
-import { readDefinition } from './shape'
+import { InspectionLimit, readDefinition, snapshotJson } from './shape'
 
 const validate = new Ajv2020({ strict: true })
 	.compile(definitionSchema)
@@ -81,5 +81,78 @@ describe('schema shape reader', () => {
 			nested = { child: nested }
 		expect(inspectDefinition(nested))
 			.toMatchObject({ status: 'incomplete', diagnostics: [{ code: 'INSPECTION_LIMIT' }] })
+	})
+})
+
+describe('jSON snapshot and schema diagnostic boundaries', () => {
+	it('copies shared values rather than mistaking them for cycles and preserves JSON primitives', () => {
+		const shared = Object.assign(Object.create(null), { yes: true, no: false, nil: null, count: 2, text: '' })
+		const source = { first: shared, second: [shared] }
+		const snapshot = snapshotJson(source) as typeof source
+		expect(snapshot)
+			.toEqual(source)
+		expect(snapshot.first).not.toBe(shared)
+		expect(snapshot.second[0]).not.toBe(snapshot.first)
+		for (const value of [snapshot, snapshot.first, snapshot.second, snapshot.second[0]]) {
+			expect(Object.isFrozen(value))
+				.toBe(true)
+		}
+		shared.count = 3
+		expect(snapshot.first.count)
+			.toBe(2)
+		expect(snapshot.second[0]!.count)
+			.toBe(2)
+	})
+	it('rejects array accessors and hidden data with qualified error paths', () => {
+		let called = false
+		const accessor = [0]
+		Object.defineProperty(accessor, 0, { enumerable: true, get() {
+			called = true
+			return 1
+		} })
+		const hidden = [0]
+		Object.defineProperty(hidden, 0, { enumerable: false })
+		for (const value of [accessor, hidden]) {
+			expect(readDefinition({ ...minimal, constraints: value }))
+				.toMatchObject({
+					diagnostic: { code: 'JSON_INVALID', severity: 'error', path: ['constraints', 0], message: expect.any(String) },
+				})
+		}
+		expect(called)
+			.toBe(false)
+		const nested = { ...minimal, extra: [undefined] }
+		expect(readDefinition(nested))
+			.toMatchObject({ diagnostic: { code: 'JSON_INVALID', path: ['extra', 0] } })
+	})
+	it('bounds depth and rejects huge sparse arrays before allocation', () => {
+		let nested: unknown = null
+		for (let index = 0; index < 256; index++)
+			nested = { child: nested }
+		expect(snapshotJson(nested))
+			.toEqual(nested)
+		expect(() => snapshotJson({ child: nested }))
+			.toThrow(InspectionLimit)
+		const excessive: unknown[] = []
+		excessive.length = 1_000_000
+		expect(() => snapshotJson(excessive))
+			.toThrow(InspectionLimit)
+	})
+	it('returns nonempty schema diagnostics at the specific failing property', () => {
+		const cases: [unknown, (string | number)[]][] = [
+			[{ ...minimal, entry: '' }, ['entry']],
+			[{ ...minimal, entry: 0 }, ['entry']],
+			[{ ...minimal, extra: 0 }, ['extra']],
+			[{ ...minimal, nodes: {} }, ['nodes']],
+			[{ ...minimal, inputs: { '': { type: 'boolean' } } }, ['inputs', '']],
+		]
+		for (const [source, path] of cases) {
+			const result = readDefinition(source)
+			expect(result)
+				.toMatchObject({ diagnostic: { code: 'SCHEMA_INVALID', severity: 'error', path } })
+			if ('definition' in result)
+				throw new Error('invalid fixture accepted')
+			expect(result.diagnostic.message.length)
+				.toBeGreaterThan(0)
+		}
 	})
 })

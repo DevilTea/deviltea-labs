@@ -117,3 +117,9 @@ and mixed unknown/query-error diagnostics. All 143 package tests and the
 package typecheck pass. These tests address findings in the baseline's
 structure and analysis groups; the impact on mutation score requires a
 new run.
+
+Four further shape-reader tests cover shared-object copying, JSON primitive
+preservation, array accessors and nonenumerable properties, the exact depth
+limit, oversized sparse arrays, and unambiguous schema-diagnostic paths.
+All 147 package tests plus typecheck and scoped lint pass. The shape-reader
+tests were added after the first focused mutation run started.
