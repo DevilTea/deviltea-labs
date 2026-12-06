@@ -106,3 +106,38 @@ describe('public path option validation', () => {
 		}
 	})
 })
+
+describe('path query diagnostics and work limits', () => {
+	it('reports complete, nonempty diagnostics for invalid scope and budget values', () => {
+		const validated = handle()
+		for (const options of [{ scope: 'bad' }, { scope: [0.5] }, { scope: [Infinity] }, { scope: [null] }, { maxPaths: -1 }, { scope: ['defs', 'none'] }]) {
+			const report = getPaths(validated, options as never)
+			expect(report)
+				.toMatchObject({ status: 'invalid', paths: [], conditions: [], scope: [], diagnostics: [{ severity: 'error', code: 'QUERY_INVALID', path: [] }] })
+			expect(report.diagnostics[0]!.message.length)
+				.toBeGreaterThan(0)
+		}
+		const limited = getPaths(validated, { maxPaths: 0 })
+		expect(limited)
+			.toMatchObject({ status: 'incomplete', paths: [], diagnostics: [{ code: 'PATH_LIMIT', severity: 'error', path: [] }] })
+		expect(limited.diagnostics[0]!.message.length)
+			.toBeGreaterThan(0)
+	})
+	it('bounds exponential structural path enumeration even with a large requested path count', () => {
+		const nodes: Record<string, Definition['nodes'][string]> = {}
+		for (let index = 0; index < 150; index++)
+			nodes[String(index)] = { kind: 'branch', cases: [{ condition, then: String(index + 1) }], fallback: String(index + 1) }
+		nodes['150'] = { kind: 'result', value: { input: 'x' } }
+		const report = getPaths(handle({ ...definition, entry: '0', nodes }), { maxPaths: 100_000 })
+		expect(report.status)
+			.toBe('incomplete')
+		expect(report.paths.length)
+			.toBeGreaterThan(0)
+		expect(report.paths.length)
+			.toBeLessThan(100_000)
+		expect(report.diagnostics)
+			.toMatchObject([{ code: 'PATH_LIMIT' }])
+		expect(report.paths[0]!.nodes)
+			.toHaveLength(151)
+	})
+})

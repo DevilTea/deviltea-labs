@@ -19,7 +19,14 @@ function decision(value: Expression = bool(true), extras: Partial<Definition> = 
 	}
 }
 function codes(definition: unknown): string[] {
-	return inspectDefinition(definition).diagnostics.map(diagnostic => diagnostic.code)
+	const result = inspectDefinition(definition)
+	for (const diagnostic of result.diagnostics) {
+		expect(diagnostic.severity)
+			.toBe('error')
+		expect(diagnostic.message.length)
+			.toBeGreaterThan(0)
+	}
+	return result.diagnostics.map(diagnostic => diagnostic.code)
 }
 
 describe('inspectDefinition structural validation', () => {
@@ -386,5 +393,73 @@ describe('structural projection contracts', () => {
 			])
 		expect(result.diagnostics.every(diagnostic => diagnostic.message.length > 0))
 			.toBe(true)
+	})
+})
+
+describe('type and cycle diagnostic contracts', () => {
+	it('checks domain compatibility in both operand directions and all ordered comparisons', () => {
+		const domains = [
+			{ type: 'boolean' } as const,
+			{ type: 'integer' } as const,
+			{ type: 'number' } as const,
+			{ type: 'enum', values: ['a'] } as const,
+		]
+		for (const left of domains) {
+			for (const right of domains) {
+				const numeric = (type: string) => type === 'integer' || type === 'number'
+				for (const op of ['eq', 'neq', 'gt', 'gte', 'lt', 'lte'] as const) {
+					const ordered = op !== 'eq' && op !== 'neq'
+					const compatible = ordered ? numeric(left.type) && numeric(right.type) : left.type === right.type || (numeric(left.type) && numeric(right.type))
+					const root = decision(bool(true), { inputs: { a: left, b: right }, constraints: [{ op, args: [{ input: 'a' }, { input: 'b' }] }] })
+					const result = inspectDefinition(root)
+					expect(result.status)
+						.toBe(compatible ? 'structurally-valid' : 'invalid')
+					if (!compatible) {
+						expect(result.diagnostics)
+							.toMatchObject([{ code: 'PREDICATE_TYPE_INCOMPATIBLE', path: ['constraints', 0], severity: 'error' }])
+					}
+				}
+				const result = inspectDefinition(decision({ input: 'x' }, { inputs: { x: left }, output: right }))
+				const compatible = left.type === right.type || (numeric(left.type) && numeric(right.type))
+				expect(result.status)
+					.toBe(compatible ? 'structurally-valid' : 'invalid')
+				if (compatible && result.status === 'structurally-valid') {
+					expect(result.obligations)
+						.toEqual(left.type === 'number' && right.type === 'integer' ? [{ kind: 'integrality', actual: left, expected: right, path: ['nodes', 'return', 'value'] }] : [])
+				}
+			}
+		}
+	})
+	it('reports the closing edge and exact cycle rather than the acyclic prefix', () => {
+		const result = inspectDefinition(decision(bool(true), {
+			bindings: { prefix: { binding: 'a' }, a: { binding: 'b' }, b: { binding: 'a' } },
+		}))
+		expect(result.status)
+			.toBe('invalid')
+		expect(result.diagnostics)
+			.toMatchObject([{
+				code: 'BINDING_CYCLE',
+				severity: 'error',
+				path: ['bindings', 'b'],
+				related: [['bindings', 'a'], ['bindings', 'b'], ['bindings', 'a']],
+			}])
+		expect(result.diagnostics[0]!.message.length)
+			.toBeGreaterThan(0)
+	})
+	it('reports precise nested expression paths for incompatible branch and assertion predicates', () => {
+		const result = inspectDefinition(decision(bool(true), {
+			entry: 'check',
+			nodes: {
+				check: { kind: 'branch', cases: [{ condition: { op: 'all', args: [eq(bool(true), integer('1'))] }, then: 'return' }], fallback: 'return' },
+				return: { kind: 'result', value: bool(true) },
+			},
+			assertions: { a: { kind: 'forall', when: eq({ result: true }, integer('1')), assert: { op: 'in', args: [bool(true), [integer('1')]] } } },
+		}))
+		expect(result.diagnostics)
+			.toMatchObject([
+				{ code: 'PREDICATE_TYPE_INCOMPATIBLE', path: ['nodes', 'check', 'cases', 0, 'condition', 'args', 0] },
+				{ code: 'PREDICATE_TYPE_INCOMPATIBLE', path: ['assertions', 'a', 'when'] },
+				{ code: 'PREDICATE_TYPE_INCOMPATIBLE', path: ['assertions', 'a', 'assert', 'args', 1, 0] },
+			])
 	})
 })

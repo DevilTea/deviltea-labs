@@ -1,9 +1,10 @@
 import type { AnalysisQuery, AnalysisTarget, ValidatedDefinition } from './index'
 import type { Definition, Expression, Literal, Predicate } from './types'
 import fc from 'fast-check'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { analyzeInternal } from './analysis'
 import { analyze, createDefinition, evaluate, trace } from './index'
+import * as solver from './solver'
 
 const bool = (value: boolean): Literal => ({ type: 'boolean', value })
 const eq = (a: Expression, b: Expression): Predicate => ({ op: 'eq', args: [a, b] })
@@ -348,5 +349,51 @@ describe('analysis query boundary contracts', () => {
 				],
 				diagnostics: [{ code: 'ANALYSIS_INCOMPLETE' }, { code: 'QUERY_INVALID' }],
 			})
+	})
+})
+
+describe('analysis evidence replay safety', () => {
+	it('rejects a claimed reachable branch when the returned witness selects a different branch', () => {
+		const validated = handle(root)
+		const solve = vi.spyOn(solver, 'solve')
+			.mockReturnValue({ status: 'sat', witness: [bool(false)] })
+		try {
+			const report = analyze(validated, { kind: 'reachability', targets: [branch(0)] })
+			expect(report)
+				.toMatchObject({ status: 'incomplete', results: [{ verdict: 'unknown', diagnostic: { code: 'ANALYSIS_INCOMPLETE', path: branch(0).path, message: 'Reachability witness could not be replayed' } }] })
+			expect(report.results[0]).not.toHaveProperty('witness')
+		}
+		finally {
+			solve.mockRestore()
+		}
+	})
+	it('rejects counterfactual witnesses that do not satisfy the shadowed condition', () => {
+		const validated = handle(root)
+		const solve = vi.spyOn(solver, 'solve')
+		try {
+			// Branch 1 is shadowed by branch 0 for x=true. x=false is not a valid counterfactual witness.
+			solve.mockReturnValueOnce({ status: 'unsat' })
+				.mockReturnValue({ status: 'sat', witness: [bool(false)] })
+			const report = analyze(validated, { kind: 'shadowing', targets: [branch(1)] })
+			expect(report)
+				.toMatchObject({ status: 'incomplete', results: [{ verdict: 'unknown', diagnostic: { code: 'ANALYSIS_INCOMPLETE', message: 'Shadowing witness could not be replayed' } }] })
+		}
+		finally {
+			solve.mockRestore()
+		}
+	})
+	it('does not report assertion counterexamples without independent reproduction', () => {
+		const validated = handle(decision(input('x'), { inputs: child.inputs, assertions: { a: { kind: 'forall', assert: eq(input('x'), bool(true)) } } }))
+		const solve = vi.spyOn(solver, 'solve')
+			.mockReturnValue({ status: 'sat', witness: [bool(true)] })
+		try {
+			const report = analyze(validated, { kind: 'assertion', targets: [target(['assertions', 'a'])] })
+			expect(report)
+				.toMatchObject({ status: 'incomplete', results: [{ verdict: 'unknown', vacuous: false, diagnostic: { code: 'ANALYSIS_INCOMPLETE', message: 'Assertion witness could not be replayed' } }] })
+			expect(report.results[0]).not.toHaveProperty('counterexample')
+		}
+		finally {
+			solve.mockRestore()
+		}
 	})
 })

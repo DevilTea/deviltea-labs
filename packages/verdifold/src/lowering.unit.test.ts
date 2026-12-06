@@ -1,0 +1,176 @@
+import type { AnalysisTarget } from './evaluation-types'
+import type { LoweredDefinition } from './lowering'
+import type { Formula } from './solver-types'
+import type { Definition, Expression, Literal, Predicate } from './types'
+import { describe, expect, it } from 'vitest'
+import { evaluateInternal, replayAssertion, traceInternal } from './evaluation'
+import { and, lowerDefinition, not, or, targetKey } from './lowering'
+import { solve } from './solver'
+import { resolveStructure } from './structure'
+
+const b = (value: boolean): Literal => ({ type: 'boolean', value })
+const e = (value: string): Literal => ({ type: 'enum', value })
+const n = (value: string): Literal => ({ type: 'number', value })
+const eq = (left: Expression, right: Expression): Predicate => ({ op: 'eq', args: [left, right] })
+const input = (name: string): Expression => ({ input: name })
+function resolved(definition: Definition) {
+	const result = resolveStructure(definition)
+	if ('diagnostic' in result || result.structure.diagnostics.length)
+		throw new Error('Invalid fixture')
+	return result.structure
+}
+function decision(value: Expression, extras: Partial<Definition> = {}): Definition {
+	return { inputs: {}, output: { type: 'boolean' }, entry: 'end', nodes: { end: { kind: 'result', value } }, ...extras }
+}
+function satisfiable(lowered: LoweredDefinition, inputs: Record<string, Literal>, formula: Formula, output = false): boolean {
+	const fix = lowered.inputNames.map((name, variable): Formula => ({ op: 'eq', left: { variable }, right: inputs[name]! }))
+	const result = solve({ variables: lowered.variables, formula: and(lowered.auxiliary, ...fix, formula, output ? lowered.outputRelation : true) })
+	expect(result.status).not.toBe('unknown')
+	return result.status === 'sat'
+}
+
+describe('symbolic lowering contracts', () => {
+	it('retains the Boolean identity, annihilator, idempotence and double-negation simplifications', () => {
+		const atom: Formula = { op: 'eq', left: { variable: 0 }, right: b(true) }
+		expect(and())
+			.toBe(true)
+		expect(or())
+			.toBe(false)
+		expect(and(atom, true, atom))
+			.toBe(atom)
+		expect(or(atom, false, atom))
+			.toBe(atom)
+		expect(and(atom, not(atom)))
+			.toBe(false)
+		expect(or(atom, not(atom)))
+			.toBe(true)
+		expect(not(not(atom)))
+			.toBe(atom)
+		expect(not(true))
+			.toBe(false)
+		expect(and(atom, false))
+			.toBe(false)
+		expect(or(atom, true))
+			.toBe(true)
+	})
+	it('distinguishes true, false and undefined input contracts including ordered short-circuiting', () => {
+		const fail = decision(b(true), { constraints: [{ op: 'any', args: [] }] })
+		const bad = eq({ op: 'call', decision: 'fail', args: {} }, b(true))
+		const x = eq(input('x'), b(true))
+		const contracts: [Predicate, [string, string]][] = [
+			[{ op: 'all', args: [x, bad] }, ['false', 'undefined']],
+			[{ op: 'any', args: [x, bad] }, ['undefined', 'true']],
+			[{ op: 'in', args: [input('x'), [b(true), { op: 'call', decision: 'fail', args: {} }]] }, ['undefined', 'true']],
+			[{ op: 'not', args: [{ op: 'all', args: [x, bad] }] }, ['true', 'undefined']],
+			[{ op: 'any', args: [bad, x] }, ['undefined', 'undefined']],
+		]
+		for (const [predicate, expected] of contracts) {
+			const structure = resolved(decision(b(true), { inputs: { x: { type: 'boolean' } }, constraints: [predicate], defs: { fail } }))
+			const lowered = lowerDefinition(structure)
+			for (const [index, value] of [false, true].entries()) {
+				const inputs = { x: b(value) }
+				const actual = [
+					satisfiable(lowered, inputs, lowered.contract.yes),
+					satisfiable(lowered, inputs, lowered.contract.no),
+					satisfiable(lowered, inputs, not(or(lowered.contract.yes, lowered.contract.no))),
+				]
+				expect(actual)
+					.toEqual(['true', 'false', 'undefined'].map(state => state === expected[index]))
+				expect(evaluateInternal(structure, inputs).success)
+					.toBe(expected[index] === 'true')
+			}
+		}
+	})
+	it('constrains each record output uniquely and observes only actual predicate and call occurrences', () => {
+		const child = decision({ record: { category: input('tag'), amount: input('amount') } }, {
+			inputs: { tag: { type: 'enum', values: ['a', 'b'] }, amount: { type: 'number' } },
+			output: { type: 'record', fields: { category: { type: 'enum', values: ['a', 'b'] }, amount: { type: 'number' } } },
+		})
+		const structure = resolved(decision(b(true), {
+			inputs: { choose: { type: 'boolean' }, tag: { type: 'enum', values: ['a', 'b'] }, amount: { type: 'number' } },
+			defs: { child },
+			bindings: { chosen: { op: 'call', decision: 'child', args: { tag: input('tag'), amount: input('amount') } } },
+			output: { type: 'record', fields: { category: { type: 'enum', values: ['a', 'b', 'fallback'] }, amount: { type: 'number' } } },
+			entry: 'start',
+			nodes: {
+				start: { kind: 'branch', cases: [{ condition: eq(input('choose'), b(true)), then: 'yes' }], fallback: 'no' },
+				yes: { kind: 'result', value: { record: { category: { field: 'category', of: { binding: 'chosen' } }, amount: { field: 'amount', of: { binding: 'chosen' } } } } },
+				no: { kind: 'result', value: { record: { category: e('fallback'), amount: n('0') } } },
+			},
+		}))
+		const lowered = lowerDefinition(structure, undefined, { observe: true })
+		const plain = lowerDefinition(structure)
+		expect(plain.reach.size)
+			.toBe(0)
+		expect(plain.shadow)
+			.toBe(false)
+		expect(plain.assertion)
+			.toBeUndefined()
+		for (const choose of [false, true]) {
+			for (const tag of ['a', 'b']) {
+				const inputs = { choose: b(choose), tag: e(tag), amount: n('1.5') }
+				const result = traceInternal(structure, inputs)
+				expect(result.result.success)
+					.toBe(true)
+				const wanted = { category: choose ? e(tag) : e('fallback'), amount: n(choose ? '1.5' : '0') }
+				for (const model of [plain, lowered]) {
+					expect(satisfiable(model, inputs, model.body.defined))
+						.toBe(true)
+					const value = model.body.value
+					if (!('fields' in value))
+						throw new Error('Expected symbolic record')
+					for (const [name, literal] of Object.entries(wanted)) {
+						const equality: Formula = { op: 'eq', left: value.fields.get(name)!, right: literal }
+						expect(satisfiable(model, inputs, equality, true))
+							.toBe(true)
+						expect(satisfiable(model, inputs, not(equality), true))
+							.toBe(false)
+					}
+				}
+				const targets: AnalysisTarget[] = [
+					{ path: ['nodes', 'start', 'cases', 0, 'condition'], invocationPath: [] },
+					{ path: ['nodes', 'start', 'cases', 0, 'then'], invocationPath: [] },
+					{ path: ['nodes', 'start', 'fallback'], invocationPath: [] },
+					{ path: ['bindings', 'chosen'], invocationPath: [] },
+					{ path: ['defs', 'child'], invocationPath: [['bindings', 'chosen']] },
+					{ path: ['defs', 'child', 'nodes', 'end'], invocationPath: [['bindings', 'chosen']] },
+				]
+				for (const target of targets) {
+					const observed = result.events.some(event => targetKey({ path: event.kind === 'binding-evaluated' || event.kind === 'binding-reused' ? event.binding : event.path, invocationPath: event.invocationPath }) === targetKey(target))
+					expect(satisfiable(lowered, inputs, lowered.reach.get(targetKey(target)) ?? false))
+						.toBe(observed)
+				}
+			}
+		}
+	})
+	it('partitions applicable, satisfied, violated and invalid assertion formulas by concrete replay', () => {
+		const fail = decision(b(true), { constraints: [{ op: 'any', args: [] }] })
+		const bad = eq({ op: 'call', decision: 'fail', args: {} }, b(true))
+		const x = eq(input('x'), b(true))
+		const structure = resolved(decision(input('x'), {
+			inputs: { x: { type: 'boolean' } },
+			defs: { fail },
+			assertions: {
+				guard: { kind: 'forall', when: { op: 'any', args: [x, bad] }, assert: x },
+				property: { kind: 'forall', when: x, assert: bad },
+				result: { kind: 'forall', assert: eq({ result: true }, b(true)) },
+			},
+		}))
+		for (const name of ['guard', 'property', 'result']) {
+			const target = { path: ['assertions', name], invocationPath: [] }
+			const lowered = lowerDefinition(structure, undefined, { assertion: target })
+			expect(lowered.assertion)
+				.toBeDefined()
+			for (const x of [true, false]) {
+				const inputs = { x: b(x) }
+				const replay = replayAssertion(structure, inputs, target).assertion!
+				const applicable = replay.status === 'invalid' ? replay.applicable === true : replay.status !== 'not-applicable'
+				const expected = { applicable, satisfied: replay.status === 'satisfied', violated: replay.status === 'violated', invalid: replay.status === 'invalid' }
+				for (const key of ['applicable', 'satisfied', 'violated', 'invalid'] as const) {
+					expect(satisfiable(lowered, inputs, lowered.assertion![key], true))
+						.toBe(expected[key])
+				}
+			}
+		}
+	})
+})

@@ -1,6 +1,6 @@
 import type { Expression, Literal, Predicate } from './types'
 import { describe, expect, it } from 'vitest'
-import { evaluatePredicate } from './predicate'
+import { evaluatePredicate, predicateSteps } from './predicate'
 
 const integer = (value: string): Literal => ({ type: 'integer', value })
 const bool = (value: boolean): Literal => ({ type: 'boolean', value })
@@ -60,5 +60,45 @@ describe('predicate semantics', () => {
 			.toThrow(TypeError)
 		expect(() => evaluatePredicate({ op: 'eq', args: [integer('1'), bool(true)] }, resolve))
 			.toThrow(TypeError)
+	})
+})
+
+describe('predicate demand paths', () => {
+	it('requests operands and emits nested predicate paths in execution order', () => {
+		const pred: Predicate = { op: 'all', args: [
+			{ op: 'not', args: [{ op: 'eq', args: [bool(true), bool(false)] }] },
+			{ op: 'in', args: [integer('2'), [integer('1'), integer('2'), integer('3')]] },
+		] }
+		const observed: unknown[] = []
+		const demanded: unknown[] = []
+		const steps = predicateSteps(pred, ['constraints', 0], (p, path, value) => observed.push({ op: p.op, path, value }))
+		let step = steps.next()
+		while (!step.done) {
+			demanded.push(step.value.path)
+			step = steps.next(resolve(step.value.expression))
+		}
+		expect(step.value)
+			.toBe(true)
+		expect(demanded)
+			.toEqual([
+				['constraints', 0, 'args', 0, 'args', 0, 'args', 0],
+				['constraints', 0, 'args', 0, 'args', 0, 'args', 1],
+				['constraints', 0, 'args', 1, 'args', 0],
+				['constraints', 0, 'args', 1, 'args', 1, 0],
+				['constraints', 0, 'args', 1, 'args', 1, 1],
+			])
+		expect(observed)
+			.toEqual([
+				{ op: 'eq', path: ['constraints', 0, 'args', 0, 'args', 0], value: false },
+				{ op: 'not', path: ['constraints', 0, 'args', 0], value: true },
+				{ op: 'in', path: ['constraints', 0, 'args', 1], value: true },
+				{ op: 'all', path: ['constraints', 0], value: true },
+			])
+	})
+	it('rejects ordered comparisons with either operand nonnumeric', () => {
+		for (const args of [[bool(true), integer('1')], [integer('1'), bool(true)]] as const) {
+			expect(() => evaluatePredicate({ op: 'gt', args }, resolve))
+				.toThrow('Ordering requires numeric operands')
+		}
 	})
 })

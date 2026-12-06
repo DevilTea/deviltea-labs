@@ -136,3 +136,31 @@ to supply non-replayable and inadmissible witnesses. They confirm mandatory
 verification returns unverified with VERIFICATION_MISMATCH rather than
 minting a trusted definition. There is no new public solver API.
 All 149 package tests, package typecheck and scoped lint pass.
+
+### Second targeted follow-up
+
+The shape/definition focused run (509 mutants, 149 tests) completed in
+3m13s: definition 82.76% (baseline 66.09%), shape 79.70% (baseline
+71.04%); combined 80.75%. The report is preserved at
+`/tmp/verdifold-m6-shape-definition.json`. The corrected full workspace
+check at commit 5a66d95 passed: 669 tests in 48 files and 94.89% branch
+coverage.
+
+Added direct runtime domain membership and record validation matrices,
+exact trace event contracts, isolated assertion and counterfactual replay
+tests, and direct symbolic lowering checks. Lowering tests distinguish
+true, false and undefined input contracts; prove unique record field
+values for fixed inputs; compare reachability against actual invocation
+events; and partition assertion outcomes by concrete replay.
+The focused runtime/evaluation/lowering run (982 mutants, 160 tests)
+completed in 2m09s: runtime-values 96.03%, evaluation 87.46%, lowering
+80.65%, combined 85.34%. Report:
+`/tmp/verdifold-m6-runtime-lowering.json`.
+
+Further tests cover structural domain compatibility in both directions
+for all comparison operators, exact cycle witnesses (excluding acyclic
+prefixes), qualified diagnostic paths, non-replayable analysis witnesses,
+predicate demand paths, and exponential path enumeration work limits.
+All 170 package tests, typecheck, and scoped lint pass. A new full
+mutation run is necessary to measure the combined suite: the focused
+runs are not interchangeable with a full-source gate.

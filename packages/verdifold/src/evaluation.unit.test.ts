@@ -3,7 +3,7 @@ import type { Definition, Expression, Literal, Predicate } from './types'
 import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { orderDiscount } from '../fixtures/order-discount'
-import { evaluateInternal, traceInternal } from './evaluation'
+import { evaluateInternal, replayAssertion, replayCounterfactual, traceInternal } from './evaluation'
 import { resolveStructure } from './structure'
 
 const bool = (value: boolean): Literal => ({ type: 'boolean', value })
@@ -324,5 +324,94 @@ describe('internal evaluation and trace', () => {
 			throw new Error('unexpected shape failure')
 		expect(() => evaluateInternal(invalid.structure, {}))
 			.toThrow('invariant')
+	})
+})
+
+describe('trace and isolated replay contracts', () => {
+	it('records fallback and every event payload including invocation and predicate paths', () => {
+		const structure = resolved(decision(bool(false), {
+			entry: 'choose',
+			nodes: {
+				choose: { kind: 'branch', cases: [{ condition: eq(bool(true), bool(false)), then: 'yes' }], fallback: 'no' },
+				yes: { kind: 'result', value: bool(true) },
+				no: { kind: 'result', value: bool(false) },
+			},
+		}))
+		expect(traceInternal(structure, {}))
+			.toEqual({
+				status: 'complete',
+				result: { success: true, output: bool(false), terminal: { path: ['nodes', 'no'], invocationPath: [] } },
+				events: [
+					{ kind: 'invocation-start', path: [], invocationPath: [] },
+					{ kind: 'input-checked', path: ['inputs'], invocationPath: [], success: true },
+					{ kind: 'node-entered', path: ['nodes', 'choose'], invocationPath: [] },
+					{ kind: 'predicate-evaluated', operator: 'eq', value: false, path: ['nodes', 'choose', 'cases', 0, 'condition'], invocationPath: [] },
+					{ kind: 'branch-selected', path: ['nodes', 'choose', 'fallback'], target: ['nodes', 'no'], invocationPath: [] },
+					{ kind: 'node-entered', path: ['nodes', 'no'], invocationPath: [] },
+					{ kind: 'result-produced', value: bool(false), path: ['nodes', 'no'], invocationPath: [] },
+					{ kind: 'invocation-end', path: [], invocationPath: [], success: true },
+				],
+			})
+	})
+	it('records exact input-domain and JSON rejection events with root phase', () => {
+		const structure = resolved(decision(bool(true), { inputs: { x: { type: 'boolean' } } }))
+		for (const [raw, code, inputPath] of [[{}, 'INPUT_DOMAIN', ['x']], [{ x: undefined }, 'INPUT_INVALID', ['x']], [{ x: bool(false), extra: bool(true) }, 'INPUT_DOMAIN', ['extra']]] as const) {
+			const report = traceInternal(structure, raw)
+			expect(report.result)
+				.toMatchObject({
+					success: false,
+					diagnostics: [{ code, severity: 'error', details: { invocationPath: [], phase: 'input', rootPhase: 'input', inputPath } }],
+				})
+			expect(report.events)
+				.toEqual([
+					{ kind: 'invocation-start', invocationPath: [], path: [] },
+					{ kind: 'input-checked', invocationPath: [], path: ['inputs'], success: false },
+					{ kind: 'invocation-end', invocationPath: [], path: [], success: false },
+				])
+		}
+	})
+	it('distinguishes assertion guard faults from applicable assertion faults and skipped assertions', () => {
+		const broken = decision(bool(true), { constraints: [{ op: 'any', args: [] }] })
+		const bad = eq(call('broken'), bool(true))
+		const structure = resolved(decision(bool(true), {
+			defs: { broken },
+			assertions: {
+				guard: { kind: 'forall', when: bad, assert: eq(bool(true), bool(true)) },
+				body: { kind: 'forall', assert: bad },
+				skip: { kind: 'forall', when: { op: 'any', args: [] }, assert: bad },
+				no: { kind: 'forall', assert: eq({ result: true }, bool(false)) },
+			},
+		}))
+		const ordinary = evaluateInternal(structure, {})
+		const replay = (name: string) => replayAssertion(structure, {}, { path: ['assertions', name], invocationPath: [] })
+		const guard = replay('guard')
+		expect(guard)
+			.toMatchObject({ result: ordinary, assertion: { status: 'invalid', diagnostic: { code: 'INPUT_CONSTRAINT', details: { invocationPath: [['assertions', 'guard', 'when', 'args', 0]], rootPhase: 'body' } } } })
+		expect(guard.assertion).not.toHaveProperty('applicable')
+		expect(replay('body'))
+			.toMatchObject({ result: ordinary, assertion: { status: 'invalid', applicable: true, diagnostic: { code: 'INPUT_CONSTRAINT', details: { invocationPath: [['assertions', 'body', 'assert', 'args', 0]] } } } })
+		expect(replay('skip'))
+			.toEqual({ result: ordinary, assertion: { status: 'not-applicable' } })
+		expect(replay('no'))
+			.toEqual({ result: ordinary, assertion: { status: 'violated' } })
+		expect(replayAssertion(structure, {}, { path: ['assertions', 'no'], invocationPath: [['unreached']] }))
+			.toEqual({ result: ordinary })
+	})
+	it('reports a false counterfactual distinctly from an unreachable occurrence', () => {
+		const structure = resolved(decision(bool(true), {
+			entry: 'choose',
+			nodes: {
+				choose: { kind: 'branch', cases: [{ condition: eq(bool(true), bool(false)), then: 'end' }], fallback: 'end' },
+				end: { kind: 'result', value: bool(true) },
+			},
+		}))
+		const result = evaluateInternal(structure, {})
+		const path = ['nodes', 'choose', 'cases', 0, 'then']
+		expect(replayCounterfactual(structure, {}, { path, invocationPath: [] }))
+			.toEqual({ result, matches: false })
+		expect(replayCounterfactual(structure, {}, { path, invocationPath: [['unreached']] }))
+			.toEqual({ result })
+		expect(() => traceInternal(structure, {}, 0.5))
+			.toThrow(TypeError)
 	})
 })

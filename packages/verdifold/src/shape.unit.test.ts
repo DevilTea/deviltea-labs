@@ -31,8 +31,15 @@ describe('schema shape reader', () => {
 			{ ...minimal, entry: 0 },
 		]
 		for (const value of cases) {
-			expect('definition' in readDefinition(value))
+			const result = readDefinition(value)
+			expect('definition' in result)
 				.toBe(validate(value))
+			if ('diagnostic' in result) {
+				expect(result.diagnostic)
+					.toMatchObject({ code: 'SCHEMA_INVALID', severity: 'error', path: expect.any(Array) })
+				expect(result.diagnostic.message.length)
+					.toBeGreaterThan(0)
+			}
 		}
 	})
 	it('compares the schema interpreter against Ajv using generated field replacements', () => {
