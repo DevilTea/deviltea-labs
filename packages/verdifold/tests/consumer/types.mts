@@ -1,5 +1,5 @@
-import type { AnalysisReport, ComparisonReport, Definition, FlattenReport, ValidatedDefinition } from '@deviltea/verdifold'
-import { analyze, compareDefinitions, createDefinition, evaluate, flattenDefinition, getGraph, getPaths, inspectDefinition, trace } from '@deviltea/verdifold'
+import type { AnalysisReport, ComparisonReport, Definition, FlattenReport, OptimizationReport, ValidatedDefinition } from '@deviltea/verdifold'
+import { analyze, compareDefinitions, createDefinition, evaluate, flattenDefinition, getGraph, getPaths, inspectDefinition, optimizeDefinition, trace } from '@deviltea/verdifold'
 
 const definition = {
 	inputs: {},
@@ -25,6 +25,9 @@ if (checked.valid) {
 	const flat: FlattenReport = flattenDefinition(handle)
 	if (flat.status === 'complete')
 		evaluate(flat.data, {})
+	const optimized: OptimizationReport = optimizeDefinition(handle)
+	if (optimized.status === 'complete')
+		evaluate(optimized.data, {})
 }
 // @ts-expect-error Raw definitions must not execute.
 evaluate(definition, {})
@@ -41,3 +44,5 @@ analyze(forged, { kind: 'other', targets: [] })
 compareDefinitions(definition, forged)
 // @ts-expect-error Raw definitions cannot be flattened.
 flattenDefinition(definition)
+// @ts-expect-error Raw definitions cannot be optimized.
+optimizeDefinition(definition)

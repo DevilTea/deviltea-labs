@@ -6,9 +6,15 @@ import type { Definition, Expression } from './types'
 import { compareDefinitions } from './comparison'
 import { createDefinition } from './definition'
 
-/** Internal candidate contract shared by both transformation backends. */
-export type FlattenCandidateResult
-	= | { status: 'complete', data: ValidatedDefinition, provenance: { sources: readonly AnalysisTarget[], nodes: Readonly<Record<string, readonly number[]>> } }
+/** Contributing original node occurrences, not a reconstructed execution trace. */
+export interface TransformationProvenance {
+	sources: readonly AnalysisTarget[]
+	nodes: Readonly<Record<string, readonly number[]>>
+}
+
+/** Internal candidate contract shared by transformations. */
+export type TransformationCandidateResult
+	= | { status: 'complete', data: ValidatedDefinition, provenance: TransformationProvenance }
 		| { status: 'unsupported' | 'incomplete' | 'proof-failed', reason: string }
 
 /** Retain original root assertion expressions and only their transitive pure bindings. */
@@ -39,7 +45,7 @@ export function assertionBindings(structure: ResolvedStructure, budget: Evaluati
 	return bindings
 }
 
-export function verifyFlattenCandidate(original: ValidatedDefinition, candidate: Definition, sources: readonly AnalysisTarget[], provenance: Readonly<Record<string, readonly number[]>>): FlattenCandidateResult {
+export function verifyTransformationCandidate(original: ValidatedDefinition, candidate: Definition, sources: readonly AnalysisTarget[], provenance: Readonly<Record<string, readonly number[]>>): TransformationCandidateResult {
 	const checked = createDefinition(candidate)
 	if (!checked.valid)
 		return { status: checked.status === 'unverified' ? 'incomplete' : 'proof-failed', reason: 'Candidate validation did not succeed' }

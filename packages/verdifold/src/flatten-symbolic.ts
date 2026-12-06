@@ -1,11 +1,11 @@
 import type { ValidatedDefinition } from './definition'
 import type { AnalysisTarget } from './evaluation-types'
-import type { FlattenCandidateResult } from './flatten-common'
 import type { ResolvedStructure } from './structure'
+import type { TransformationCandidateResult } from './transformation-common'
 import type { ComparisonOperator, Definition, Expression, Node, Predicate, SourcePath } from './types'
 import { EvaluationBudget, EvaluationLimit } from './finite-inputs'
-import { assertionBindings, verifyFlattenCandidate } from './flatten-common'
 import { evaluatePredicate } from './predicate'
+import { assertionBindings, verifyTransformationCandidate } from './transformation-common'
 
 type Scope = ResolvedStructure['root']
 interface Environment {
@@ -20,7 +20,7 @@ function constant(p: Predicate): boolean | undefined {
 }
 
 /** Bounded call-free specialization. Only validated snapshots may reach this compiler. */
-export function flattenSymbolic(structure: ResolvedStructure, original: ValidatedDefinition, budget = new EvaluationBudget(2_000_000), maxSize = 2_000_000, maxNodes = 10_000): FlattenCandidateResult {
+export function flattenSymbolic(structure: ResolvedStructure, original: ValidatedDefinition, budget = new EvaluationBudget(2_000_000), maxSize = 2_000_000, maxNodes = 10_000): TransformationCandidateResult {
 	try {
 		const root = structure.definition
 		const bindings = assertionBindings(structure, budget)
@@ -239,7 +239,7 @@ export function flattenSymbolic(structure: ResolvedStructure, original: Validate
 		const candidate: Definition = { inputs: root.inputs, output: root.output, entry: names.get(root.entry)!, nodes, ...(constraints ? { constraints } : {}), ...(Object.keys(bindings).length ? { bindings } : {}), ...(root.assertions ? { assertions: root.assertions } : {}) }
 		if (measure(candidate) + measure({ sources, nodes: provenance }) > maxSize)
 			return { status: 'incomplete', reason: 'Symbolic candidate size exceeded' }
-		return verifyFlattenCandidate(original, candidate, sources, provenance)
+		return verifyTransformationCandidate(original, candidate, sources, provenance)
 	}
 	catch (error) {
 		if (!(error instanceof EvaluationLimit || error instanceof RangeError))

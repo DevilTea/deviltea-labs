@@ -1,13 +1,13 @@
 import type { ValidatedDefinition } from './definition'
-import type { FlattenCandidateResult } from './flatten-common'
+import type { TransformationCandidateResult } from './transformation-common'
 import { getStructure } from './definition'
 import { finiteInputs } from './finite-inputs'
 import { flattenFinite } from './flatten-finite'
 import { flattenSymbolic } from './flatten-symbolic'
 
 export type FlattenReport
-	= | (Extract<FlattenCandidateResult, { status: 'complete' }> & { method: 'finite' | 'symbolic' })
-		| Exclude<FlattenCandidateResult, { status: 'complete' }>
+	= | (Extract<TransformationCandidateResult, { status: 'complete' }> & { method: 'finite' | 'symbolic' })
+		| Exclude<TransformationCandidateResult, { status: 'complete' }>
 		| { status: 'invalid', reason: string }
 
 /** Produce a separately verified call-free snapshot; never return an unproved candidate. */

@@ -128,6 +128,7 @@ and the call-expression paths identifying the actual invocation. See the
 | `analyze` | Check reachability, shadowing and quantified assertions |
 | `compareDefinitions` | Prove equivalent acceptance and output behavior, or return directional differences with witnesses |
 | `flattenDefinition` | Produce a separately validated call-free definition with contributing-source provenance |
+| `optimizeDefinition` | Conservatively rewrite a call-free graph, returning verified snapshot and node counts |
 
 Creation distinguishes invalid definitions from unverified definitions
 (e.g. resource exhaustion). Neither can be evaluated through the public API.

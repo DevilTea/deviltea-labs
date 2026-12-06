@@ -7,7 +7,7 @@ function assert(condition, message) {
 function literal(value) {
 	return { type: 'boolean', value }
 }
-const expected = ['analyze', 'compareDefinitions', 'createDefinition', 'definitionSchema', 'evaluate', 'flattenDefinition', 'getGraph', 'getPaths', 'inspectDefinition', 'trace']
+const expected = ['analyze', 'compareDefinitions', 'createDefinition', 'definitionSchema', 'evaluate', 'flattenDefinition', 'getGraph', 'getPaths', 'inspectDefinition', 'optimizeDefinition', 'trace']
 assert(JSON.stringify(Object.keys(api)
 	.sort()) === JSON.stringify(expected), 'Unexpected public exports')
 const definition = {
@@ -49,6 +49,8 @@ assert(copy.valid, 'Copied definition failed')
 const comparison = api.compareDefinitions(handle, copy.data)
 const flat = api.flattenDefinition(handle)
 assert(flat.status === 'complete' && api.compareDefinitions(handle, flat.data).status === 'equivalent', 'Flattening failed')
+const optimized = api.optimizeDefinition(handle)
+assert(optimized.status === 'complete' && api.compareDefinitions(handle, optimized.data).status === 'equivalent', 'Optimization failed')
 assert(comparison.status === 'equivalent' && comparison.complete, 'Comparison failed')
 if (typeof document !== 'undefined')
 	document.body.textContent = 'VERDIFOLD_CONSUMER_PASS'

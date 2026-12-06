@@ -1,12 +1,12 @@
 import type { ValidatedDefinition } from './definition'
 import type { AnalysisTarget, RuntimeValue } from './evaluation-types'
-import type { FlattenCandidateResult } from './flatten-common'
 import type { ResolvedStructure } from './structure'
+import type { TransformationCandidateResult } from './transformation-common'
 import type { Definition, Expression, Node, Predicate } from './types'
 import { getStructure } from './definition'
 import { evaluateInternal, traceInternal } from './evaluation'
 import { EvaluationBudget, EvaluationLimit, finiteInputs } from './finite-inputs'
-import { assertionBindings, verifyFlattenCandidate } from './flatten-common'
+import { assertionBindings, verifyTransformationCandidate } from './transformation-common'
 
 interface Group {
 	value: Expression
@@ -28,7 +28,7 @@ function rejectedAtRoot(result: ReturnType<typeof traceInternal>['result']): boo
 }
 
 /** Bounded finite compilation. This is deliberately not a public API yet. */
-export function flattenFinite(structure: ResolvedStructure, original: ValidatedDefinition, budget = new EvaluationBudget(), maxSize = MAX_SIZE, maxNodes = MAX_NODES, maxCombinations?: number): FlattenCandidateResult {
+export function flattenFinite(structure: ResolvedStructure, original: ValidatedDefinition, budget = new EvaluationBudget(), maxSize = MAX_SIZE, maxNodes = MAX_NODES, maxCombinations?: number): TransformationCandidateResult {
 	try {
 		const root = structure.definition
 		const bindings = assertionBindings(structure, budget)
@@ -122,7 +122,7 @@ export function flattenFinite(structure: ResolvedStructure, original: ValidatedD
 		// Its total initial charge bounds this final materialization by a constant factor.
 		if (JSON.stringify(candidate).length + JSON.stringify({ sources, nodes: provenance }).length > maxSize)
 			return { status: 'incomplete', reason: 'Flattened candidate size exceeded' }
-		const result = verifyFlattenCandidate(original, candidate, sources, provenance)
+		const result = verifyTransformationCandidate(original, candidate, sources, provenance)
 		if (result.status !== 'complete')
 			return result
 		// Semantic comparison deliberately ignores numeric representations.
