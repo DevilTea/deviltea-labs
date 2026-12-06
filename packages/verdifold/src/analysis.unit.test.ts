@@ -585,3 +585,43 @@ describe('analysis public failure containment', () => {
 		}
 	})
 })
+
+it('rejects existing but ineligible authored paths for each query kind', () => {
+	const source = handle({
+		...root,
+		bindings: { a: input('x') },
+		assertions: { rule: { kind: 'forall', assert: eq({ result: true }, bool(true)) } },
+	})
+	const cases: { kind: AnalysisQuery['kind'], good: AnalysisTarget, invalid: AnalysisTarget[] }[] = [
+		{
+			kind: 'shadowing',
+			good: branch(1),
+			invalid: [tested(1), target(['nodes', 'check', 'fallback']), target(['nodes', 'check', 'cases', 0]), target(['nodes', 'check', 'cases', '0', 'then']), target(['bindings', 'a']), target([])],
+		},
+		{
+			kind: 'assertion',
+			good: target(['assertions', 'rule']),
+			invalid: [target(['assertions']), target(['assertions', 'rule', 'assert']), target(['assertions', 'rule', 'kind']), target(['nodes', 'yes']), target(['bindings', 'a']), target([])],
+		},
+		{
+			kind: 'reachability',
+			good: tested(0),
+			invalid: [target(['nodes', 'check', 'cases', 0]), target(['nodes', 'check', 'cases', 0, 'condition', 'args', 0]), target(['assertions', 'rule']), target(['assertions', 'rule', 'assert']), target(['inputs', 'x']), target(['output']), target(['bindings', 'a', 'input'])],
+		},
+	]
+	for (const { kind, good, invalid } of cases) {
+		const report = analyze(source, { kind, targets: [...invalid, good] })
+		expect(report.status)
+			.toBe('invalid')
+		expect(report.results.slice(0, -1))
+			.toEqual(invalid.map(target => ({
+				target,
+				kind,
+				verdict: 'query-error',
+				diagnostic: { code: 'QUERY_INVALID', severity: 'error', message: 'Invalid analysis target', path: [] },
+				...(kind === 'assertion' ? { vacuous: 'unknown' } : {}),
+			})))
+		expect(report.results.at(-1)?.verdict)
+			.toBe(kind === 'shadowing' ? 'shadowed' : kind === 'assertion' ? 'violated' : 'reachable')
+	}
+})
