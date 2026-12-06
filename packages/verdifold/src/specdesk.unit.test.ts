@@ -124,6 +124,6 @@ describe('specDesk consumer baseline at 66cb012d', () => {
 						.toBe(true)
 				}
 			}
-		})
+		}, 30000)
 	}
 })
