@@ -225,3 +225,28 @@ contracts and headless Chromium 153.0.8010.12. Full browser consumer:
 49,405 bytes / 16,297 bytes gzip; schema-only: 2,630 / 1,242.
 The new complete mutation run contains 3,804 mutants and passed its
 191-test initial run; its final score remains pending.
+
+### Fifth targeted follow-up
+
+The full mutation rerun against 8f38bf7 completed in 19m29s:
+**88.26%** (88.96% covered), 3,804 mutants, 3,320 killed, 25 timed
+out, 415 survived, 30 uncovered and 14 runtime errors. The increase
+over adc359f is 2.19 percentage points. The unchanged 90% threshold
+still requires at least 66 additional detected mutants at the same
+denominator. Report: /tmp/verdifold-m6-full-8f38bf7.json.
+
+Commit 5096c97 adds 18 regression tests across six existing test files:
+- Independent replay rejects malformed/raw-domain witnesses and keeps
+  nonemptiness separate from totality. Unexpected solver faults propagate.
+- Structural paths preserve declaration-site predicate identity across
+  successive decisions; malformed and sparse paths are rejected.
+- Assertion and counterfactual replay select the intended invocation
+  even when the same declaration is called twice with different inputs.
+- Root input rejection traces and snapshot resource failures retain
+  precise diagnostic origin.
+- Invalid solver sorts and resource limits are tested directly, together
+  with record type and schema failure diagnostics.
+
+Package typecheck, scoped ESLint and all 209 tests passed.
+The full-source rerun against 5096c97 instrumented 3,804 mutants and
+passed the 209-test initial run. Final mutation score is pending.
