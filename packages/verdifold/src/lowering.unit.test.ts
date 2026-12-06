@@ -255,3 +255,55 @@ describe('symbolic fault and demand propagation', () => {
 			.toBe(false)
 	})
 })
+
+describe('symbolic simplification and enum output boundaries', () => {
+	it('preserves unrelated negated atoms and recognizes repeated input terms', () => {
+		const a: Formula = { op: 'eq', left: { variable: 0 }, right: b(true) }
+		const c: Formula = { op: 'eq', left: { variable: 1 }, right: b(true) }
+		const vars = [{ type: 'boolean' }, { type: 'boolean' }] as const
+		expect(solve({ variables: vars, formula: and(a, not(c)) }))
+			.toEqual({ status: 'sat', witness: [b(true), b(false)] })
+		expect(solve({ variables: vars, formula: and(not(or(a, not(c))), not(a), c) }))
+			.toEqual({ status: 'sat', witness: [b(false), b(true)] })
+		const structure = resolved(decision(b(true), {
+			inputs: { x: { type: 'boolean' } },
+			entry: 'check',
+			nodes: {
+				check: { kind: 'branch', cases: [{ condition: eq(input('x'), input('x')), then: 'yes' }], fallback: 'no' },
+				yes: { kind: 'result', value: b(true) },
+				no: { kind: 'result', value: b(false) },
+			},
+		}))
+		const lowered = lowerDefinition(structure, undefined, { observe: true })
+		for (const x of [false, true]) {
+			const inputs = { x: b(x) }
+			expect(satisfiable(lowered, inputs, lowered.reach.get(targetKey({ path: ['nodes', 'yes'], invocationPath: [] })) ?? false))
+				.toBe(true)
+			expect(satisfiable(lowered, inputs, lowered.reach.get(targetKey({ path: ['nodes', 'no'], invocationPath: [] })) ?? false))
+				.toBe(false)
+		}
+	})
+	it('keeps an enum output narrowing failure satisfiable within the raw input contract', () => {
+		const wide = decision(input('tag'), {
+			inputs: { tag: { type: 'enum', values: ['ok', 'bad'] } },
+			output: { type: 'enum', values: ['ok'] },
+		})
+		const structure = resolved(decision({ op: 'call', decision: 'wide', args: { tag: input('tag') } }, {
+			inputs: { tag: { type: 'enum', values: ['ok', 'bad'] } },
+			output: { type: 'enum', values: ['ok'] },
+			defs: { wide },
+		}))
+		const lowered = lowerDefinition(structure)
+		for (const tag of ['ok', 'bad']) {
+			const inputs = { tag: e(tag) }
+			expect(satisfiable(lowered, inputs, lowered.contract.yes))
+				.toBe(true)
+			expect(satisfiable(lowered, inputs, lowered.body.defined))
+				.toBe(tag === 'ok')
+			expect(satisfiable(lowered, inputs, not(lowered.body.defined)))
+				.toBe(tag === 'bad')
+			expect(evaluateInternal(structure, inputs).success)
+				.toBe(tag === 'ok')
+		}
+	})
+})
