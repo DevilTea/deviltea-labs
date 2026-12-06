@@ -3,6 +3,7 @@ import type { Definition, Expression, Literal, Predicate } from './types'
 import fc from 'fast-check'
 import { describe, expect, it, vi } from 'vitest'
 import { analyzeInternal } from './analysis'
+import * as evaluation from './evaluation'
 import { analyze, createDefinition, evaluate, trace } from './index'
 import * as solver from './solver'
 
@@ -509,6 +510,77 @@ describe('selector occurrence and evidence boundaries', () => {
 				.toMatchObject({ status: 'incomplete', results: [{ verdict: 'unknown', vacuous: false, diagnostic: { message: 'Assertion fault witness could not be replayed' } }] })
 		}
 		finally {
+			solve.mockRestore()
+		}
+	})
+})
+
+describe('analysis public failure containment', () => {
+	it('returns exact diagnostics for invalid handles and malformed queries', () => {
+		const validated = handle(root)
+		expect(analyze({ ...validated } as ValidatedDefinition, { kind: 'reachability', targets: [branch(0)] }))
+			.toEqual({ status: 'invalid', results: [], diagnostics: [{ code: 'DEFINITION_NOT_VALIDATED', message: 'Analysis requires a validated definition', severity: 'error', path: [] }] })
+		expect(analyze(validated, { kind: 'invalid', targets: [] } as never))
+			.toEqual({ status: 'invalid', results: [], diagnostics: [{ code: 'QUERY_INVALID', message: 'Invalid analysis query', severity: 'error', path: [] }] })
+		expect(analyze(validated, { kind: 'shadowing', targets: [target(['nodes', 'check', 'cases', 0, 'condition'])] }).diagnostics)
+			.toEqual([{ code: 'QUERY_INVALID', message: 'Invalid analysis target', severity: 'error', path: [] }])
+	})
+	it('never masks a replay mismatch with finite fallback, even alongside a valid result', () => {
+		const validated = handle(root)
+		const solve = vi.spyOn(solver, 'solve')
+		try {
+			solve.mockReturnValue({ status: 'sat', witness: [bool(false)] })
+			const report = analyze(validated, { kind: 'reachability', targets: [branch(0), target(['nodes', 'no'])] })
+			expect(report)
+				.toMatchObject({ status: 'incomplete', results: [
+					{ verdict: 'unknown', diagnostic: { code: 'ANALYSIS_INCOMPLETE', message: 'Reachability witness could not be replayed' } },
+					{ verdict: 'reachable', witness: { inputs: { x: bool(false) } } },
+				] })
+			expect(report.diagnostics)
+				.toHaveLength(1)
+		}
+		finally {
+			solve.mockRestore()
+		}
+	})
+	it('does not treat applicability as proved when independent replay fails or reports an undefined guard', () => {
+		const failing = decision(bool(true), { inputs: child.inputs, constraints: [xTrue] })
+		const validated = handle(decision(input('x'), {
+			inputs: child.inputs,
+			defs: { failing },
+			assertions: { a: { kind: 'forall', when: eq(call('failing', { x: input('x') }), bool(true)), assert: xTrue } },
+		}))
+		const t = target(['assertions', 'a'])
+		const result = { success: true as const, output: bool(true), terminal: target(['nodes', 'result']) }
+		const diagnostic = { code: 'FAULT', severity: 'error' as const, message: 'fixture', path: [] }
+		const replay = vi.spyOn(evaluation, 'replayAssertion')
+		const solve = vi.spyOn(solver, 'solve')
+		try {
+			const sat = { status: 'sat', witness: [bool(true)] } as const
+			const unknown = { status: 'unknown', reason: 'budget' } as const
+			for (const assertion of [undefined, { status: 'not-applicable' } as const, { status: 'invalid', diagnostic, applicable: false } as const]) {
+				solve.mockReset()
+				solve.mockReturnValueOnce(sat)
+					.mockReturnValue(unknown)
+				replay.mockReturnValue({ result, ...(assertion ? { assertion } : {}) })
+				expect(analyzeInternal(validated, { kind: 'assertion', targets: [t] }))
+					.toMatchObject({ status: 'incomplete', results: [{ verdict: 'unknown', vacuous: 'unknown', diagnostic: { message: 'Analysis exceeded its resource limit' } }] })
+			}
+			solve.mockReset()
+			solve.mockReturnValueOnce(sat)
+				.mockReturnValue(unknown)
+			replay.mockReturnValue({ result, assertion: { status: 'invalid', diagnostic, applicable: true } })
+			expect(analyzeInternal(validated, { kind: 'assertion', targets: [t] }))
+				.toMatchObject({ status: 'incomplete', results: [{ verdict: 'unknown', vacuous: false }] })
+			solve.mockReset()
+			solve.mockReturnValueOnce(sat)
+				.mockReturnValue(unknown)
+			replay.mockReturnValue({ result: { success: false, diagnostics: [diagnostic] }, assertion: { status: 'satisfied' } })
+			expect(analyzeInternal(validated, { kind: 'assertion', targets: [t] }))
+				.toMatchObject({ status: 'incomplete', results: [{ verdict: 'unknown', vacuous: 'unknown' }] })
+		}
+		finally {
+			replay.mockRestore()
 			solve.mockRestore()
 		}
 	})
