@@ -1,5 +1,5 @@
-import type { AnalysisReport, ComparisonReport, Definition, ValidatedDefinition } from '@deviltea/verdifold'
-import { analyze, compareDefinitions, createDefinition, evaluate, getGraph, getPaths, inspectDefinition, trace } from '@deviltea/verdifold'
+import type { AnalysisReport, ComparisonReport, Definition, FlattenReport, ValidatedDefinition } from '@deviltea/verdifold'
+import { analyze, compareDefinitions, createDefinition, evaluate, flattenDefinition, getGraph, getPaths, inspectDefinition, trace } from '@deviltea/verdifold'
 
 const definition = {
 	inputs: {},
@@ -22,6 +22,9 @@ if (checked.valid) {
 	void report
 	const comparison: ComparisonReport = compareDefinitions(handle, handle)
 	void comparison
+	const flat: FlattenReport = flattenDefinition(handle)
+	if (flat.status === 'complete')
+		evaluate(flat.data, {})
 }
 // @ts-expect-error Raw definitions must not execute.
 evaluate(definition, {})
@@ -36,3 +39,5 @@ getGraph(checked.valid ? checked.data : forged, 'other')
 analyze(forged, { kind: 'other', targets: [] })
 // @ts-expect-error Raw definitions must not be compared as trusted definitions.
 compareDefinitions(definition, forged)
+// @ts-expect-error Raw definitions cannot be flattened.
+flattenDefinition(definition)

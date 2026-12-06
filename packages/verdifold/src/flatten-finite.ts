@@ -1,16 +1,12 @@
 import type { ValidatedDefinition } from './definition'
 import type { AnalysisTarget, RuntimeValue } from './evaluation-types'
+import type { FlattenCandidateResult } from './flatten-common'
 import type { ResolvedStructure } from './structure'
 import type { Definition, Expression, Node, Predicate } from './types'
-import { compareDefinitions } from './comparison'
-import { createDefinition } from './definition'
-import { traceInternal } from './evaluation'
+import { getStructure } from './definition'
+import { evaluateInternal, traceInternal } from './evaluation'
 import { EvaluationBudget, EvaluationLimit, finiteInputs } from './finite-inputs'
-
-/** Internal candidate contract pending the common symbolic/finite transformation API. */
-export type FiniteFlattenResult
-	= | { status: 'complete', data: ValidatedDefinition, provenance: { sources: readonly AnalysisTarget[], nodes: Readonly<Record<string, readonly number[]>> } }
-		| { status: 'unsupported' | 'incomplete' | 'proof-failed', reason: string }
+import { assertionBindings, verifyFlattenCandidate } from './flatten-common'
 
 interface Group {
 	value: Expression
@@ -31,36 +27,8 @@ function rejectedAtRoot(result: ReturnType<typeof traceInternal>['result']): boo
 	return first?.code === 'INPUT_CONSTRAINT' && Array.isArray(path) && path.length === 0
 }
 
-/** Retain original root assertion expressions and only their transitive pure bindings. */
-export function assertionBindings(structure: ResolvedStructure, budget: EvaluationBudget): Readonly<Record<string, Expression>> | undefined {
-	if (structure.scopes.some(scope => scope !== structure.root && Object.keys(scope.definition.assertions ?? {}).length !== 0))
-		return undefined
-	const bindings: Record<string, Expression> = Object.create(null)
-	const stack: unknown[] = Object.values(structure.definition.assertions ?? {})
-	const visited = new Set<object>()
-	while (stack.length) {
-		budget.tick()
-		const value = stack.pop()
-		if (typeof value !== 'object' || value === null || visited.has(value))
-			continue
-		visited.add(value)
-		if ('op' in value && value.op === 'call')
-			return undefined
-		if ('binding' in value && typeof value.binding === 'string') {
-			const binding = structure.definition.bindings![value.binding]!
-			if (!Object.hasOwn(bindings, value.binding)) {
-				bindings[value.binding] = binding
-				stack.push(binding)
-			}
-		}
-		for (const child of Object.values(value))
-			stack.push(child)
-	}
-	return bindings
-}
-
 /** Bounded finite compilation. This is deliberately not a public API yet. */
-export function flattenFinite(structure: ResolvedStructure, original: ValidatedDefinition, budget = new EvaluationBudget(), maxSize = MAX_SIZE, maxNodes = MAX_NODES, maxCombinations?: number): FiniteFlattenResult {
+export function flattenFinite(structure: ResolvedStructure, original: ValidatedDefinition, budget = new EvaluationBudget(), maxSize = MAX_SIZE, maxNodes = MAX_NODES, maxCombinations?: number): FlattenCandidateResult {
 	try {
 		const root = structure.definition
 		const bindings = assertionBindings(structure, budget)
@@ -154,13 +122,28 @@ export function flattenFinite(structure: ResolvedStructure, original: ValidatedD
 		// Its total initial charge bounds this final materialization by a constant factor.
 		if (JSON.stringify(candidate).length + JSON.stringify({ sources, nodes: provenance }).length > maxSize)
 			return { status: 'incomplete', reason: 'Flattened candidate size exceeded' }
-		const checked = createDefinition(candidate)
-		if (!checked.valid)
-			return { status: checked.status === 'unverified' ? 'incomplete' : 'proof-failed', reason: 'Candidate validation did not succeed' }
-		const comparison = compareDefinitions(original, checked.data)
-		if (comparison.status !== 'equivalent')
-			return { status: comparison.status === 'unknown' ? 'incomplete' : 'proof-failed', reason: 'Candidate equivalence could not be established' }
-		return { status: 'complete', data: checked.data, provenance: { sources, nodes: provenance } }
+		const result = verifyFlattenCandidate(original, candidate, sources, provenance)
+		if (result.status !== 'complete')
+			return result
+		// Semantic comparison deliberately ignores numeric representations.
+		// Recheck every raw assignment against the compiled snapshot exactly.
+		const compiled = getStructure(result.data)!
+		for (const inputs of assignments) {
+			budget.tick()
+			const before = evaluateInternal(structure, inputs, budget)
+			const after = evaluateInternal(compiled, inputs, budget)
+			if (before.success && after.success) {
+				const a = JSON.stringify(before.output)
+				const b = JSON.stringify(after.output)
+				budget.tick(a.length + b.length)
+				if (a !== b)
+					return { status: 'proof-failed', reason: 'Exact output representation differs' }
+			}
+			else if (!rejectedAtRoot(before) || !rejectedAtRoot(after)) {
+				return { status: 'proof-failed', reason: 'Root acceptance differs during exact replay' }
+			}
+		}
+		return result
 	}
 	catch (error) {
 		if (!(error instanceof EvaluationLimit || error instanceof RangeError))
