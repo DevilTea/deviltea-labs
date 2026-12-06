@@ -3,6 +3,7 @@ import fc from 'fast-check'
 import { describe, expect, it, vi } from 'vitest'
 import { analyzeFiniteTarget, analyzeInternal } from './analysis'
 import { getStructure, verify, verifyFinite } from './definition'
+import * as evaluation from './evaluation'
 import { EvaluationBudget, EvaluationLimit, finiteInputs } from './finite-inputs'
 import { analyze, createDefinition, evaluate } from './index'
 import * as solver from './solver'
@@ -55,6 +56,12 @@ describe('bounded exact finite product', () => {
 			.toEqual(rows)
 		expect([...finiteInputs({})!])
 			.toEqual([{}])
+		expect([...finiteInputs({ x: bool }, 2)!])
+			.toEqual([{ x: b(false) }, { x: b(true) }])
+		expect([...finiteInputs({ x: { type: 'enum', values: ['a'] } }, 1)!])
+			.toEqual([{ x: e('a') }])
+		expect(finiteInputs({ x: { type: 'enum', values: ['a', 'b', 'c'] } }, 2))
+			.toBeUndefined()
 		expect(finiteInputs(domains, 3))
 			.toBeUndefined()
 		expect(finiteInputs({}, 0))
@@ -71,7 +78,7 @@ describe('bounded exact finite product', () => {
 		budget.tick(2)
 		budget.tick()
 		expect(() => budget.tick())
-			.toThrow(EvaluationLimit)
+			.toThrow(new EvaluationLimit('Finite evaluation work limit exceeded'))
 	})
 })
 
@@ -118,6 +125,55 @@ describe('finite proof admission', () => {
 			.toBe('unverified')
 		expect(verifyFinite(resolved(expensive), new EvaluationBudget(1000)).status)
 			.toBe('valid')
+	})
+	it('fails closed on malformed replay outcomes and retains definite violations on exhaustion', () => {
+		const structure = resolved(decision(x))
+		const mock = vi.spyOn(evaluation, 'evaluateInternal')
+		const fail = (code: string, rootPhase?: string, invocationPath: string[][] = []) => ({
+			success: false as const,
+			diagnostics: [{ code, severity: 'error' as const, message: 'fixture', path: ['nodes', 'end'], details: { rootPhase, invocationPath } }],
+		})
+		try {
+			for (const code of ['INPUT_INSPECTION_LIMIT', 'INPUT_INVALID', 'INPUT_DOMAIN']) {
+				mock.mockReturnValue(fail(code, 'body'))
+				expect(verifyFinite(structure).status)
+					.toBe('unverified')
+			}
+			mock.mockReturnValue(fail('UNEXPECTED'))
+			expect(verifyFinite(structure).status)
+				.toBe('unverified')
+			mock.mockReturnValue(fail('INPUT_DOMAIN', 'body', [['defs', 'child']]))
+			const child = verifyFinite(structure)
+			expect(child.diagnostics)
+				.toEqual([{
+					code: 'DECISION_NOT_TOTAL',
+					severity: 'error',
+					message: 'Execution fails for a legal input',
+					path: ['nodes', 'end'],
+					details: { witness: { inputs: { x: b(false) } }, runtimeDiagnostic: fail('INPUT_DOMAIN', 'body', [['defs', 'child']]).diagnostics[0] },
+				}])
+			mock.mockReturnValueOnce(fail('CALL_FAILURE', 'input'))
+				.mockReturnValueOnce(fail('CALL_FAILURE', 'body'))
+			expect(verifyFinite(structure).diagnostics.map(d => d.code))
+				.toEqual(['INPUT_CONTRACT_UNDEFINED', 'DECISION_NOT_TOTAL'])
+			mock.mockReturnValueOnce(fail('CALL_FAILURE', 'input'))
+				.mockImplementationOnce(() => { throw new EvaluationLimit('fixture') })
+			expect(verifyFinite(structure).diagnostics.map(d => d.code))
+				.toEqual(['INPUT_CONTRACT_UNDEFINED'])
+			mock.mockImplementation(() => {
+				throw new RangeError('fixture')
+			})
+			expect(verifyFinite(structure).status)
+				.toBe('unverified')
+			mock.mockImplementation(() => {
+				throw new Error('unexpected fixture')
+			})
+			expect(() => verifyFinite(structure))
+				.toThrow('unexpected fixture')
+		}
+		finally {
+			mock.mockRestore()
+		}
 	})
 	it('uses exact finite fallback only for a resource limit and never for a replay mismatch', () => {
 		const solve = vi.spyOn(solver, 'solve')

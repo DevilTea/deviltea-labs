@@ -1,11 +1,13 @@
-import type { ComparisonKind, ComparisonReport, Definition, Expression, Literal, Predicate, ScalarDomain, ValidatedDefinition } from './index'
+import type { ComparisonKind, ComparisonReport, Definition, EvaluationResult, Expression, Literal, Predicate, ScalarDomain, ValidatedDefinition } from './index'
 import fc from 'fast-check'
 import { describe, expect, it, vi } from 'vitest'
 import { compareFinite, compareSymbolic } from './comparison'
 import { getStructure } from './definition'
-import { EvaluationBudget } from './finite-inputs'
+import * as evaluation from './evaluation'
+import { EvaluationBudget, EvaluationLimit } from './finite-inputs'
 import { compareDefinitions, createDefinition, evaluate } from './index'
 import * as solver from './solver'
+import { SolverLimit } from './solver-types'
 
 const b = (value: boolean): Literal => ({ type: 'boolean', value })
 const e = (value: string): Literal => ({ type: 'enum', value })
@@ -173,7 +175,20 @@ describe('backend agreement and incomplete comparison', () => {
 				zm.some((v, j) => v && !am[j]),
 				am.some((v, j) => v && zm[j] && av[j] !== zv[j]),
 			].map(v => v ? 'present' : 'absent')
-			for (const checks of [compareSymbolic(getStructure(a)!, getStructure(z)!), compareFinite(getStructure(a)!, getStructure(z)!), compareDefinitions(a, z).results]) {
+			// A bounded symbolic proof may be inconclusive; it must never contradict
+			// the oracle. The exact finite backend and public fallback must decide.
+			for (const [index, check] of compareSymbolic(getStructure(a)!, getStructure(z)!)
+				.entries()) {
+				if (check.verdict === 'unknown') {
+					expect(check.diagnostic.code)
+						.toBe('COMPARISON_LIMIT')
+				}
+				else {
+					expect(check.verdict)
+						.toBe(expected[index])
+				}
+			}
+			for (const checks of [compareFinite(getStructure(a)!, getStructure(z)!), compareDefinitions(a, z).results]) {
 				expect(checks.map(c => c.verdict))
 					.toEqual(expected)
 			}
@@ -234,5 +249,119 @@ describe('backend agreement and incomplete comparison', () => {
 			.toMatchObject([{ kind: 'output-changed', verdict: 'present' }])
 		expect(compareFinite(getStructure(a)!, getStructure(z)!, requested, undefined, 1))
 			.toMatchObject([{ kind: 'output-changed', verdict: 'unknown' }])
+	})
+})
+
+describe('comparison proof failure boundaries', () => {
+	it('reports each incompatible interface independently, including missing names and unequal enum cardinality', () => {
+		const a = constant(b(true), { inputs: { x: bool } })
+		const z = constant(b(true), { inputs: { y: bool } })
+		expect(compare(a, z))
+			.toEqual({
+				status: 'incompatible',
+				complete: false,
+				results: [],
+				diagnostics: [{ code: 'COMPARISON_INPUT_DOMAIN', severity: 'error', path: ['inputs'], message: 'Declared input names and domains must match' }],
+			})
+		const record = constant({ record: { x: b(true) } }, { inputs: a.inputs, output: { type: 'record', fields: { x: bool } } })
+		for (const [left, right] of [[a, record], [record, a]] as const) {
+			expect(compare(left, right))
+				.toEqual({
+					status: 'incompatible',
+					complete: false,
+					results: [],
+					diagnostics: [{ code: 'COMPARISON_OUTPUT_DOMAIN', severity: 'error', path: ['output'], message: 'Declared output fields and domains must match' }],
+				})
+		}
+		const enums = (values: string[]) => constant(e('a'), { output: { type: 'enum', values } })
+		expect(compare(enums(['a']), enums(['a', 'b'])).status)
+			.toBe('incompatible')
+		expect(compare(enums(['a', 'b']), enums(['a'])).status)
+			.toBe('incompatible')
+		expect(compareDefinitions({} as ValidatedDefinition, handle(a)))
+			.toEqual({
+				status: 'invalid',
+				complete: false,
+				results: [],
+				diagnostics: [{ code: 'DEFINITION_NOT_VALIDATED', severity: 'error', path: [], message: 'Comparison requires two validated definitions' }],
+			})
+	})
+	it('retains earlier proof obligations on resource exhaustion within a later query', () => {
+		const a = handle(numericDecision('1'))
+		const z = handle(numericDecision('2'))
+		const mock = vi.spyOn(solver, 'solve')
+		try {
+			for (const error of [new SolverLimit('limit'), new EvaluationLimit('limit'), new RangeError('limit')]) {
+				mock.mockReset()
+				mock.mockReturnValueOnce({ status: 'unsat' })
+					.mockImplementationOnce(() => {
+						throw error
+					})
+					.mockReturnValueOnce({ status: 'unsat' })
+				const result = compareSymbolic(getStructure(a)!, getStructure(z)!)
+				expect(result)
+					.toEqual([
+						{ kind: 'input-removed', verdict: 'absent' },
+						{ kind: 'input-added', verdict: 'unknown', diagnostic: { code: 'COMPARISON_LIMIT', severity: 'error', path: [], message: 'Behavioral comparison exceeded its resource limit', details: { kind: 'input-added' } } },
+						{ kind: 'output-changed', verdict: 'absent' },
+					])
+			}
+			mock.mockImplementation(() => {
+				throw new Error('internal bug')
+			})
+			expect(() => compareSymbolic(getStructure(a)!, getStructure(z)!))
+				.toThrow('internal bug')
+		}
+		finally {
+			mock.mockRestore()
+		}
+	})
+	it('does not reinterpret internal replay faults as root rejection or as equality', () => {
+		const a = handle(constant(b(true)))
+		const z = handle(constant(b(false)))
+		const good = evaluate(a, {})
+		const mock = vi.spyOn(evaluation, 'evaluateInternal')
+		try {
+			const failures: EvaluationResult[] = [
+				{ success: false, diagnostics: [] },
+				{ success: false, diagnostics: [{ code: 'INPUT_CONSTRAINT', severity: 'error', path: [], message: '' }] },
+				{ success: false, diagnostics: [{ code: 'INPUT_CONSTRAINT', severity: 'error', path: [], message: '', details: { invocationPath: 'not-an-array' } }] },
+				{ success: false, diagnostics: [{ code: 'INPUT_CONSTRAINT', severity: 'error', path: [], message: '', details: { invocationPath: [['nodes', 'end']] } }] },
+				{ success: false, diagnostics: [{ code: 'INPUT_DOMAIN', severity: 'error', path: [], message: '', details: { invocationPath: [] } }] },
+			]
+			for (const failure of failures) {
+				for (const [left, right] of [[failure, good], [good, failure], [failure, failure]]) {
+					mock.mockReset()
+					mock.mockReturnValueOnce(left!)
+						.mockReturnValueOnce(right!)
+					const result = compareFinite(getStructure(a)!, getStructure(z)!, ['output-changed'])
+					expect(result)
+						.toEqual([{ kind: 'output-changed', verdict: 'unknown', diagnostic: { code: 'COMPARISON_MISMATCH', severity: 'error', path: [], message: 'Comparison witness could not be independently replayed', details: { kind: 'output-changed' } } }])
+				}
+			}
+			mock.mockReset()
+			mock.mockImplementation(() => {
+				throw new Error('unexpected evaluator fault')
+			})
+			expect(() => compareFinite(getStructure(a)!, getStructure(z)!))
+				.toThrow('unexpected evaluator fault')
+			mock.mockImplementation(() => {
+				throw new RangeError('bounded recursion')
+			})
+			expect(compareFinite(getStructure(a)!, getStructure(z)!))
+				.toEqual(['input-removed', 'input-added', 'output-changed'].map(kind => ({ kind, verdict: 'unknown', diagnostic: { code: 'COMPARISON_LIMIT', severity: 'error', path: [], message: 'Behavioral comparison exceeded its resource limit', details: { kind } } })))
+		}
+		finally {
+			mock.mockRestore()
+		}
+	})
+	it('checks exact record differences in finite fallback and does not report an unrequested witness', () => {
+		const fields = { x: bool, y: bool }
+		const a = handle(constant({ record: { x: b(true), y: b(false) } }, { output: { type: 'record', fields } }))
+		const z = handle(constant({ record: { x: b(true), y: b(true) } }, { output: { type: 'record', fields } }))
+		expect(compareFinite(getStructure(a)!, getStructure(z)!, ['output-changed']))
+			.toMatchObject([{ kind: 'output-changed', verdict: 'present' }])
+		expect(compareFinite(getStructure(a)!, getStructure(z)!, ['input-added']))
+			.toEqual([{ kind: 'input-added', verdict: 'absent' }])
 	})
 })
