@@ -1,0 +1,277 @@
+import type { AnalysisQuery, AnalysisTarget, ValidatedDefinition } from './index'
+import type { Definition, Expression, Literal, Predicate } from './types'
+import fc from 'fast-check'
+import { describe, expect, it } from 'vitest'
+import { analyzeInternal } from './analysis'
+import { analyze, createDefinition, evaluate, trace } from './index'
+
+const bool = (value: boolean): Literal => ({ type: 'boolean', value })
+const eq = (a: Expression, b: Expression): Predicate => ({ op: 'eq', args: [a, b] })
+const input = (name: string): Expression => ({ input: name })
+const call = (decision: string, args: Record<string, Expression>): Expression => ({ op: 'call', decision, args })
+const target = (path: AnalysisTarget['path'], invocationPath: AnalysisTarget['invocationPath'] = []): AnalysisTarget => ({ path, invocationPath })
+function decision(value: Expression, extras: Partial<Definition> = {}): Definition {
+	return { inputs: {}, output: { type: 'boolean' }, entry: 'result', nodes: { result: { kind: 'result', value } }, ...extras }
+}
+function handle(definition: Definition) {
+	const result = createDefinition(definition)
+	if (!result.valid)
+		throw new Error(JSON.stringify(result))
+	return result.data
+}
+function query(definition: Definition, kind: AnalysisQuery['kind'], targets: AnalysisTarget[]) {
+	return analyze(handle(definition), { kind, targets })
+}
+const child = decision(input('x'), {
+	inputs: { x: { type: 'boolean' } },
+	entry: 'check',
+	nodes: {
+		check: { kind: 'branch', cases: [{ condition: eq(input('x'), bool(true)), then: 'yes' }], fallback: 'no' },
+		yes: { kind: 'result', value: bool(true) },
+		no: { kind: 'result', value: bool(false) },
+	},
+	assertions: { yes: { kind: 'forall', assert: eq({ result: true }, bool(true)) } },
+})
+const branch = (index: number) => target(['nodes', 'check', 'cases', index, 'then'])
+const tested = (index: number) => target(['nodes', 'check', 'cases', index, 'condition'])
+const xTrue = eq(input('x'), bool(true))
+const xFalse = eq(input('x'), bool(false))
+const root = decision(bool(true), {
+	inputs: child.inputs,
+	entry: 'check',
+	nodes: {
+		check: { kind: 'branch', cases: [
+			{ condition: xTrue, then: 'yes' },
+			{ condition: xTrue, then: 'never' },
+			{ condition: { op: 'all', args: [xTrue, xFalse] }, then: 'never' },
+		], fallback: 'no' },
+		yes: { kind: 'result', value: bool(true) },
+		no: { kind: 'result', value: bool(false) },
+		never: { kind: 'result', value: bool(false) },
+	},
+})
+describe('analysis', () => {
+	it('distinguishes tested conditions from chosen branches and shadowing from intrinsic infeasibility', () => {
+		const report = query(root, 'reachability', [branch(0), branch(1), tested(1), branch(2), target(['nodes', 'never']), target([])])
+		expect(report.status)
+			.toBe('complete')
+		expect(report.results.map(result => result.verdict))
+			.toEqual(['reachable', 'unreachable', 'reachable', 'unreachable', 'unreachable', 'reachable'])
+		expect(report.results[0])
+			.toMatchObject({ witness: { inputs: { x: bool(true) }, output: bool(true) } })
+		expect(report.results[2])
+			.toMatchObject({ witness: { inputs: { x: bool(false) } } })
+		const shadow = query(root, 'shadowing', [branch(0), branch(1), branch(2)])
+		expect(shadow.status)
+			.toBe('complete')
+		expect(shadow.results.map(result => result.verdict))
+			.toEqual(['not-shadowed', 'shadowed', 'not-shadowed'])
+		expect(shadow.results[1])
+			.toMatchObject({ witness: { inputs: { x: bool(true) }, output: bool(true) } })
+	})
+	it('tracks invocation identity and lazy binding union of demand guards', () => {
+		const definition = decision({ record: { first: call('child', { x: bool(true) }), second: call('child', { x: bool(false) }), third: { binding: 'cached' } } }, {
+			inputs: child.inputs,
+			output: { type: 'record', fields: { first: { type: 'boolean' }, second: { type: 'boolean' }, third: { type: 'boolean' } } },
+			defs: { child },
+			bindings: { cached: call('child', { x: input('x') }), unused: call('child', { x: bool(true) }) },
+			entry: 'check',
+			nodes: {
+				check: { kind: 'branch', cases: [{ condition: { op: 'all', args: [xTrue, eq({ binding: 'cached' }, bool(true))] }, then: 'result' }], fallback: 'result' },
+				result: { kind: 'result', value: { record: { first: call('child', { x: bool(true) }), second: call('child', { x: bool(false) }), third: { binding: 'cached' } } } },
+			},
+		})
+		const first = [['nodes', 'result', 'value', 'record', 'first']] as const
+		const second = [['nodes', 'result', 'value', 'record', 'second']] as const
+		const cached = [['bindings', 'cached']] as const
+		const unused = [['bindings', 'unused']] as const
+		const yes = ['defs', 'child', 'nodes', 'yes'] as const
+		const no = ['defs', 'child', 'nodes', 'no'] as const
+		const targets = [target(yes, first), target(no, first), target(yes, second), target(no, second), target(yes, cached), target(no, cached), target(yes, unused), target(['bindings', 'cached']), target(['bindings', 'unused'])]
+		const report = query(definition, 'reachability', targets)
+		expect(report.status)
+			.toBe('complete')
+		expect(report.results.map(result => result.verdict))
+			.toEqual(['reachable', 'unreachable', 'unreachable', 'reachable', 'reachable', 'reachable', 'unreachable', 'reachable', 'unreachable'])
+		expect(report.results[5])
+			.toMatchObject({ witness: { inputs: { x: bool(false) } } })
+		const assertion = ['defs', 'child', 'assertions', 'yes'] as const
+		const checked = query(definition, 'assertion', [target(assertion, first), target(assertion, second), target(assertion, unused)])
+		expect(checked.status)
+			.toBe('complete')
+		expect(checked.results.map(result => result.verdict))
+			.toEqual(['satisfied', 'violated', 'satisfied'])
+		expect(checked.results[2])
+			.toMatchObject({ vacuous: true })
+	})
+	it('keeps nested short-circuit tests and calls untested', () => {
+		const definition = decision(bool(true), {
+			defs: { child },
+			entry: 'check',
+			nodes: {
+				check: { kind: 'branch', cases: [{ condition: { op: 'any', args: [{ op: 'all', args: [] }, eq(call('child', { x: bool(true) }), bool(true))] }, then: 'result' }], fallback: 'result' },
+				result: { kind: 'result', value: bool(true) },
+			},
+		})
+		const path = ['nodes', 'check', 'cases', 0, 'condition', 'args', 1] as const
+		const report = query(definition, 'reachability', [tested(0), target(path), target(['defs', 'child'], [[...path, 'args', 0]])])
+		expect(report.results.map(result => result.verdict))
+			.toEqual(['reachable', 'unreachable', 'unreachable'])
+	})
+	it('checks quantifier truth, result projections, and vacuity independently', () => {
+		const definition = decision({ record: { value: input('x') } }, {
+			inputs: child.inputs,
+			output: { type: 'record', fields: { value: { type: 'boolean' } } },
+			assertions: {
+				all: { kind: 'forall', assert: eq({ field: 'value', of: { result: true } }, input('x')) },
+				fail: { kind: 'forall', assert: xTrue },
+				exists: { kind: 'exists', assert: xTrue },
+				impossible: { kind: 'exists', assert: { op: 'all', args: [xTrue, xFalse] } },
+				vacuous: { kind: 'forall', when: { op: 'any', args: [] }, assert: xTrue },
+				empty: { kind: 'exists', when: { op: 'any', args: [] }, assert: xTrue },
+			},
+		})
+		const report = query(definition, 'assertion', Object.keys(definition.assertions!)
+			.map(name => target(['assertions', name])))
+		expect(report.status)
+			.toBe('complete')
+		expect(report.results.map(result => result.verdict))
+			.toEqual(['satisfied', 'violated', 'satisfied', 'violated', 'satisfied', 'violated'])
+		expect(report.results[1])
+			.toMatchObject({ counterexample: { inputs: { x: bool(false) } }, vacuous: false })
+		expect(report.results[2])
+			.toMatchObject({ witness: { inputs: { x: bool(true) } }, vacuous: false })
+		expect(report.results[3]).not.toHaveProperty('counterexample')
+		expect(report.results[4])
+			.toMatchObject({ vacuous: true })
+		expect(report.results[5])
+			.toMatchObject({ vacuous: true })
+	})
+	it('reports assertion contract faults without invalidating ordinary execution', () => {
+		const failing = decision(bool(true), { inputs: child.inputs, constraints: [xTrue] })
+		const definition = decision(bool(true), {
+			inputs: child.inputs,
+			defs: { failing },
+			bindings: { lazy: call('failing', { x: input('x') }) },
+			assertions: {
+				bad: { kind: 'forall', assert: eq({ binding: 'lazy' }, bool(true)) },
+				guard: { kind: 'forall', when: eq({ binding: 'lazy' }, bool(true)), assert: xTrue },
+				safe: { kind: 'forall', when: xTrue, assert: eq({ binding: 'lazy' }, bool(true)) },
+				skipped: { kind: 'forall', when: { op: 'any', args: [] }, assert: eq({ binding: 'lazy' }, bool(true)) },
+			},
+		})
+		const validated = handle(definition)
+		const report = analyze(validated, { kind: 'assertion', targets: Object.keys(definition.assertions!)
+			.map(name => target(['assertions', name])) })
+		expect(report.results.map(result => result.verdict))
+			.toEqual(['invalid', 'invalid', 'satisfied', 'satisfied'])
+		expect(report.results[0])
+			.toMatchObject({ diagnostic: { code: 'INPUT_CONSTRAINT' }, witness: { inputs: { x: bool(false) }, output: bool(true) } })
+		expect(evaluate(validated, { x: bool(false) }).success)
+			.toBe(true)
+	})
+	it('rejects selectors that are not canonical, preserves other results and fails closed on budget', () => {
+		const validated = handle(root)
+		const report = analyze(validated, { kind: 'reachability', targets: [branch(0), target(['nodes', 'check', 'cases', '0', 'condition']), target(['nodes', 'missing']), target(['defs', 'child'], [['missing']])] })
+		expect(report.status)
+			.toBe('invalid')
+		expect(report.results.map(result => result.verdict))
+			.toEqual(['reachable', 'query-error', 'query-error', 'query-error'])
+		expect(analyze({} as ValidatedDefinition, { kind: 'reachability', targets: [] }).status)
+			.toBe('invalid')
+		expect(analyze(validated, { kind: 'bad', targets: [] } as never).status)
+			.toBe('invalid')
+		const limited = analyzeInternal(validated, { kind: 'reachability', targets: [branch(0)] }, 0)
+		expect(limited)
+			.toMatchObject({ status: 'incomplete', results: [{ verdict: 'unknown' }] })
+		expect(analyzeInternal(validated, { kind: 'reachability', targets: [branch(0)] }, 1000, 0).status)
+			.toBe('incomplete')
+	})
+	it('agrees with exhaustive trace reachability across generated case sequences', () => {
+		fc.assert(fc.property(fc.array(fc.boolean(), { minLength: 1, maxLength: 5 }), (cases) => {
+			const definition = decision(bool(true), {
+				inputs: child.inputs,
+				entry: 'check',
+				nodes: {
+					check: { kind: 'branch', cases: cases.map(value => ({ condition: eq(input('x'), bool(value)), then: 'result' })), fallback: 'result' },
+					result: { kind: 'result', value: bool(true) },
+				},
+			})
+			const validated = handle(definition)
+			const targets = cases.flatMap((_, index) => [branch(index), tested(index)])
+			const traces = [true, false].flatMap(x => trace(validated, { x: bool(x) }).events)
+			const expected = targets.map(target => traces.some(event => JSON.stringify(event.path) === JSON.stringify(target.path)) ? 'reachable' : 'unreachable')
+			expect(analyze(validated, { kind: 'reachability', targets }).results.map(result => result.verdict))
+				.toEqual(expected)
+		}), { numRuns: 100 })
+	})
+})
+
+describe('analysis differential and counterfactual regressions', () => {
+	it('agrees with exhaustive composed traces across generated lazy binding demands and result assertions', () => {
+		fc.assert(fc.property(fc.boolean(), fc.boolean(), fc.boolean(), fc.boolean(), (guard, argument, when, expectedOutput) => {
+			const definition = decision({ binding: 'cached' }, {
+				inputs: child.inputs,
+				defs: { child },
+				bindings: { cached: call('child', { x: argument ? input('x') : bool(false) }) },
+				entry: 'check',
+				nodes: {
+					check: { kind: 'branch', cases: [{ condition: { op: 'all', args: [eq(input('x'), bool(guard)), eq({ binding: 'cached' }, bool(true))] }, then: 'cached' }], fallback: 'constant' },
+					cached: { kind: 'result', value: { binding: 'cached' } },
+					constant: { kind: 'result', value: bool(expectedOutput) },
+				},
+				assertions: { property: { kind: 'forall', when: eq(input('x'), bool(when)), assert: eq({ result: true }, bool(expectedOutput)) } },
+			})
+			const validated = handle(definition)
+			const targets = [target(['bindings', 'cached']), target(['defs', 'child'], [['bindings', 'cached']]), target(['defs', 'child', 'nodes', 'yes'], [['bindings', 'cached']]), target(['defs', 'child', 'nodes', 'no'], [['bindings', 'cached']])]
+			const traces = [true, false].flatMap(x => trace(validated, { x: bool(x) }).events)
+			const expected = targets.map(target => traces.some(event => JSON.stringify({ path: event.kind === 'binding-evaluated' || event.kind === 'binding-reused' ? event.binding : event.path, invocationPath: event.invocationPath }) === JSON.stringify(target)) ? 'reachable' : 'unreachable')
+			expect(analyze(validated, { kind: 'reachability', targets }).results.map(result => result.verdict))
+				.toEqual(expected)
+			const output = evaluate(validated, { x: bool(when) })
+			const verdict = output.success && output.output.type === 'boolean' && output.output.value === expectedOutput ? 'satisfied' : 'violated'
+			expect(analyze(validated, { kind: 'assertion', targets: [target(['assertions', 'property'])] }).results[0])
+				.toMatchObject({ verdict, vacuous: false })
+		}), { numRuns: 100 })
+	})
+	it('does not mistake a counterfactual contract fault for shadowing', () => {
+		const failing = decision(bool(true), { constraints: [{ op: 'any', args: [] }] })
+		const definition = decision(bool(true), {
+			defs: { failing },
+			entry: 'check',
+			nodes: {
+				check: { kind: 'branch', cases: [{ condition: { op: 'all', args: [] }, then: 'result' }, { condition: eq(call('failing', {}), bool(true)), then: 'result' }], fallback: 'result' },
+				result: { kind: 'result', value: bool(true) },
+			},
+		})
+		expect(query(definition, 'shadowing', [branch(1)]))
+			.toMatchObject({ status: 'complete', results: [{ verdict: 'not-shadowed' }] })
+	})
+	it('proves exact decimal assertions and preserves finite counterexamples', () => {
+		const decimal = (value: string): Literal => ({ type: 'number', value })
+		const definition = decision(input('x'), {
+			inputs: { x: { type: 'number' } },
+			constraints: [{ op: 'gt', args: [input('x'), decimal('0')] }, { op: 'lt', args: [input('x'), decimal('0.000000000000000000000001')] }],
+			output: { type: 'number' },
+			assertions: {
+				positive: { kind: 'forall', assert: { op: 'gt', args: [{ result: true }, decimal('0')] } },
+				zero: { kind: 'exists', assert: eq({ result: true }, decimal('0')) },
+				nonzero: { kind: 'exists', assert: { op: 'neq', args: [{ result: true }, decimal('0')] } },
+			},
+		})
+		const report = query(definition, 'assertion', Object.keys(definition.assertions!)
+			.map(name => target(['assertions', name])))
+		expect(report.status)
+			.toBe('complete')
+		expect(report.results.map(result => result.verdict))
+			.toEqual(['satisfied', 'violated', 'satisfied'])
+	})
+	it('preserves conclusively unreachable items when other items exhaust the budget', () => {
+		const definition = { ...root, nodes: { ...root.nodes, unused: { kind: 'result', value: bool(true) } as const } }
+		expect(analyzeInternal(handle(definition), { kind: 'reachability', targets: [branch(0), target(['nodes', 'unused'])] }, 0))
+			.toMatchObject({
+				status: 'incomplete',
+				results: [{ verdict: 'unknown' }, { verdict: 'unreachable' }],
+			})
+	})
+})

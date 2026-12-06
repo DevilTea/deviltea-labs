@@ -12,6 +12,7 @@ interface Frame {
 	inputs: RuntimeInputs
 	bindings: Map<string, RuntimeValue>
 	phase: 'input' | 'body'
+	assertionResult?: RuntimeValue
 }
 type Payload = TraceEvent extends infer E ? E extends TraceEvent ? Omit<E, keyof AnalysisTarget> : never : never
 // All suspended tasks run on an explicit stack. A task can request another task
@@ -23,16 +24,27 @@ function* request<T>(task: Task<T>): Task<T> {
 function run<T>(root: Task<T>): T {
 	const stack: Task<unknown>[] = [root]
 	let value: unknown
+	let failed = false
 	while (stack.length) {
 		const current = stack.at(-1)!
-		const step = current.next(value)
-		if (step.done) {
-			stack.pop()
-			value = step.value
+		try {
+			const step = failed ? current.throw(value) : current.next(value)
+			failed = false
+			if (step.done) {
+				stack.pop()
+				value = step.value
+			}
+			else {
+				stack.push(step.value)
+				value = undefined
+			}
 		}
-		else {
-			stack.push(step.value)
-			value = undefined
+		catch (error) {
+			stack.pop()
+			if (!stack.length)
+				throw error
+			failed = true
+			value = error
 		}
 	}
 	return value as T
@@ -60,8 +72,11 @@ interface InvocationResult {
 	output: RuntimeValue
 	terminal: AnalysisTarget
 }
+export type AssertionReplay = { status: 'not-applicable' | 'satisfied' | 'violated' } | { status: 'invalid', diagnostic: Diagnostic, applicable?: boolean }
 interface EngineOptions {
 	traceLimit?: number
+	assertion?: { target: AnalysisTarget, report: (result: AssertionReplay) => void }
+	counterfactual?: { target: AnalysisTarget, report: (value: boolean) => void }
 }
 function execute(structure: ResolvedStructure, raw: unknown, options: EngineOptions): TraceResult {
 	if (structure.diagnostics.length)
@@ -125,7 +140,7 @@ function execute(structure: ResolvedStructure, raw: unknown, options: EngineOpti
 			const base = yield* request(expression(frame, expr.of, [...path, 'of']))
 			return base.type === 'record' ? own(base.fields, expr.field) : invariant('projection on scalar')
 		}
-		return invariant('result reference outside analysis')
+		return frame.assertionResult ?? invariant('result reference outside analysis')
 	}
 	function* predicate(frame: Frame, pred: Predicate, path: SourcePath): Task<boolean> {
 		const observe = limit === undefined ? undefined : (p: Predicate, source: SourcePath, value: boolean): void => emit(frame, source, { kind: 'predicate-evaluated', operator: p.op, value })
@@ -177,9 +192,45 @@ function execute(structure: ResolvedStructure, raw: unknown, options: EngineOpti
 				if (violation)
 					fault(frame, 'OUTPUT_DOMAIN', [...path, 'value'], violation.message, { outputPath: violation.path })
 				emit(frame, path, { kind: 'result-produced', value })
+				const requested = options.assertion
+				if (requested && JSON.stringify(requested.target.invocationPath) === JSON.stringify(frame.invocationPath) && JSON.stringify(requested.target.path.slice(0, -2)) === JSON.stringify(scope.path)) {
+					const assertion = own(scope.definition.assertions, requested.target.path.at(-1) as string)
+					const activeLength = active.length
+					frame.assertionResult = value
+					let applicable: boolean | undefined
+					try {
+						applicable = !assertion.when || (yield* request(predicate(frame, assertion.when, [...requested.target.path, 'when'])))
+						const verdict = !applicable ? 'not-applicable' : (yield* request(predicate(frame, assertion.assert, [...requested.target.path, 'assert']))) ? 'satisfied' : 'violated'
+						requested.report({ status: verdict })
+					}
+					catch (error) {
+						if (!(error instanceof ContractFault))
+							throw error
+						active.length = activeLength
+						requested.report({ status: 'invalid', diagnostic: error.diagnostic, ...(applicable === undefined ? {} : { applicable }) })
+					}
+				}
 				emit(frame, scope.path, { kind: 'invocation-end', success: true })
 				active.pop()
 				return { output: value, terminal: { path, invocationPath } }
+			}
+			const counterfactual = options.counterfactual
+			if (counterfactual && JSON.stringify(counterfactual.target.invocationPath) === JSON.stringify(frame.invocationPath) && JSON.stringify(counterfactual.target.path.slice(0, -3)) === JSON.stringify(path)) {
+				const index = counterfactual.target.path.at(-2) as number
+				const originalBindings = frame.bindings
+				const activeLength = active.length
+				frame.bindings = new Map(originalBindings)
+				try {
+					counterfactual.report(yield* request(predicate(frame, node.cases[index]!.condition, [...path, 'cases', index, 'condition'])))
+				}
+				catch (error) {
+					if (!(error instanceof ContractFault))
+						throw error
+					active.length = activeLength
+				}
+				finally {
+					frame.bindings = originalBindings
+				}
 			}
 			let chosen = node.fallback
 			let selected: SourcePath = [...path, 'fallback']
@@ -214,4 +265,22 @@ export function evaluateInternal(structure: ResolvedStructure, inputs: unknown):
 }
 export function traceInternal(structure: ResolvedStructure, inputs: unknown, traceLimit = 10_000): TraceResult {
 	return execute(structure, inputs, { traceLimit })
+}
+
+/** Independently replay assertion evaluation in the selected actual invocation. */
+export function replayAssertion(structure: ResolvedStructure, inputs: RuntimeInputs, target: AnalysisTarget): { result: EvaluationResult, assertion?: AssertionReplay } {
+	let assertion: AssertionReplay | undefined
+	const report = (value: AssertionReplay): void => {
+		assertion = value
+	}
+	const { result } = execute(structure, inputs, { assertion: { target, report } })
+	return { result, ...(assertion ? { assertion } : {}) }
+}
+
+export function replayCounterfactual(structure: ResolvedStructure, inputs: RuntimeInputs, target: AnalysisTarget): { result: EvaluationResult, matches?: boolean } {
+	let matches: boolean | undefined
+	const { result } = execute(structure, inputs, { counterfactual: { target, report: (value) => {
+		matches = value
+	} } })
+	return { result, ...(matches === undefined ? {} : { matches }) }
 }

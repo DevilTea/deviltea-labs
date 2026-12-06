@@ -18,6 +18,10 @@ export type CreateDefinitionResult
 		| { valid: false, status: 'invalid' | 'unverified', diagnostics: readonly Diagnostic[] }
 
 const handles = new WeakMap<ValidatedDefinition, ResolvedStructure>()
+/** Internal access: never exported by the package entry point. */
+export function getStructure(definition: ValidatedDefinition): ResolvedStructure | undefined {
+	return handles.get(definition)
+}
 function diagnostic(code: string, message: string, details?: Record<string, unknown>, path: Diagnostic['path'] = []): Diagnostic {
 	return { code, severity: 'error', path, message, ...(details ? { details } : {}) }
 }
