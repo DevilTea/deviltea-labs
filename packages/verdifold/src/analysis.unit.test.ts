@@ -470,7 +470,7 @@ describe('selector occurrence and evidence boundaries', () => {
 		try {
 			solve.mockReturnValueOnce({ status: 'unsat' })
 				.mockReturnValue({ status: 'unknown', reason: 'budget' })
-			const report = analyze(validated, { kind: 'shadowing', targets: [branch(1)] })
+			const report = analyzeInternal(validated, { kind: 'shadowing', targets: [branch(1)] })
 			expect(report)
 				.toMatchObject({ status: 'incomplete', results: [{ verdict: 'unknown', diagnostic: { code: 'ANALYSIS_INCOMPLETE', path: branch(1).path } }] })
 		}
@@ -496,16 +496,16 @@ describe('selector occurrence and evidence boundaries', () => {
 			const unknown = { status: 'unknown', reason: 'budget' } as const
 			solve.mockReturnValueOnce(sat)
 				.mockReturnValue(unknown)
-			expect(analyze(validated, { kind: 'assertion', targets: [fault] }))
+			expect(analyzeInternal(validated, { kind: 'assertion', targets: [fault] }))
 				.toMatchObject({ status: 'incomplete', results: [{ verdict: 'unknown', vacuous: false }] })
 			solve.mockReset()
 			solve.mockReturnValueOnce(sat)
 				.mockReturnValue(unknown)
-			expect(analyze(validated, { kind: 'assertion', targets: [plain] }))
+			expect(analyzeInternal(validated, { kind: 'assertion', targets: [plain] }))
 				.toMatchObject({ status: 'incomplete', results: [{ verdict: 'unknown', vacuous: false }] })
 			solve.mockReset()
 			solve.mockReturnValue(sat)
-			expect(analyze(validated, { kind: 'assertion', targets: [fault] }))
+			expect(analyzeInternal(validated, { kind: 'assertion', targets: [fault] }))
 				.toMatchObject({ status: 'incomplete', results: [{ verdict: 'unknown', vacuous: false, diagnostic: { message: 'Assertion fault witness could not be replayed' } }] })
 		}
 		finally {

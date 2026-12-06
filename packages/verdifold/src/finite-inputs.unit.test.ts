@@ -1,0 +1,230 @@
+import type { Definition, Expression, Literal, Predicate, ScalarDomain } from './types'
+import fc from 'fast-check'
+import { describe, expect, it, vi } from 'vitest'
+import { analyzeFiniteTarget, analyzeInternal } from './analysis'
+import { getStructure, verify, verifyFinite } from './definition'
+import { EvaluationBudget, EvaluationLimit, finiteInputs } from './finite-inputs'
+import { analyze, createDefinition, evaluate } from './index'
+import * as solver from './solver'
+import { resolveStructure } from './structure'
+
+const b = (value: boolean): Literal => ({ type: 'boolean', value })
+const e = (value: string): Literal => ({ type: 'enum', value })
+const x: Expression = { input: 'x' }
+const eq = (left: Expression, right: Expression): Predicate => ({ op: 'eq', args: [left, right] })
+const not = (arg: Predicate): Predicate => ({ op: 'not', args: [arg] })
+const bool = { type: 'boolean' } as const
+function decision(value: Expression, extra: Partial<Definition> = {}): Definition {
+	return {
+		inputs: { x: bool },
+		output: bool,
+		entry: 'end',
+		nodes: { end: { kind: 'result', value } },
+		...extra,
+	}
+}
+const child = decision(b(true), { constraints: [eq(x, b(true))] })
+const call: Expression = { op: 'call', decision: 'child', args: { x } }
+function resolved(d: Definition) {
+	const result = resolveStructure(d)
+	if ('diagnostic' in result || result.structure.diagnostics.length)
+		throw new Error('Invalid fixture')
+	return result.structure
+}
+function handle(d: Definition) {
+	const result = createDefinition(d)
+	if (!result.valid)
+		throw new Error(JSON.stringify(result))
+	return result.data
+}
+const target = (path: readonly (string | number)[]) => ({ path, invocationPath: [] })
+
+describe('bounded exact finite product', () => {
+	it('enumerates booleans, enums, the empty product and unusual names without duplicates', () => {
+		const domains = Object.fromEntries([['x', bool], ['__proto__', { type: 'enum', values: ['a', 'b'] }]]) as Record<string, ScalarDomain>
+		const product = finiteInputs(domains, 4)!
+		const rows = [...product]
+		expect(rows)
+			.toEqual([
+				Object.fromEntries([['x', b(false)], ['__proto__', e('a')]]),
+				Object.fromEntries([['x', b(false)], ['__proto__', e('b')]]),
+				Object.fromEntries([['x', b(true)], ['__proto__', e('a')]]),
+				Object.fromEntries([['x', b(true)], ['__proto__', e('b')]]),
+			])
+		expect([...product])
+			.toEqual(rows)
+		expect([...finiteInputs({})!])
+			.toEqual([{}])
+		expect(finiteInputs(domains, 3))
+			.toBeUndefined()
+		expect(finiteInputs({}, 0))
+			.toBeUndefined()
+		expect(finiteInputs({ x: { type: 'number' } }))
+			.toBeUndefined()
+		expect(finiteInputs({ x: { type: 'integer' } }))
+			.toBeUndefined()
+		expect(finiteInputs(Object.fromEntries(Array.from({ length: 14 }, (_, i) => [String(i), bool]))))
+			.toBeUndefined()
+	})
+	it('charges cumulative work and allows exactly the limit', () => {
+		const budget = new EvaluationBudget(3)
+		budget.tick(2)
+		budget.tick()
+		expect(() => budget.tick())
+			.toThrow(EvaluationLimit)
+	})
+})
+
+describe('finite proof admission', () => {
+	it('distinguishes root rejection, input contract faults, body faults and empty domains', () => {
+		const fault = decision(call, { defs: { child } })
+		const cases: [Definition, string[]][] = [
+			[decision(x), []],
+			[{ ...fault, constraints: [eq(x, b(true))] }, []],
+			[{ ...fault, constraints: [{ op: 'any', args: [] }] }, ['INPUT_DOMAIN_EMPTY']],
+			[fault, ['DECISION_NOT_TOTAL']],
+			[decision(b(true), { defs: { child }, constraints: [eq(call, b(true))] }), ['INPUT_CONTRACT_UNDEFINED']],
+			[decision(b(true), { defs: { child }, constraints: [eq(call, b(true)), { op: 'any', args: [] }] }), ['INPUT_CONTRACT_UNDEFINED', 'INPUT_DOMAIN_EMPTY']],
+		]
+		for (const [definition, codes] of cases) {
+			const structure = resolved(definition)
+			const finite = verifyFinite(structure)
+			const symbolic = verify(structure)
+			expect(finite.diagnostics.map(d => d.code))
+				.toEqual(codes)
+			expect(finite.status)
+				.toBe(symbolic.status)
+			expect(finite.diagnostics.map(d => d.code))
+				.toEqual(symbolic.diagnostics.map(d => d.code))
+			if (finite.valid) {
+				expect(evaluate(finite.data, { x: b(true) }).success)
+					.toBe(true)
+			}
+			else if (codes.includes('DECISION_NOT_TOTAL')) {
+				expect(finite.diagnostics[0]?.details?.witness)
+					.toEqual({ inputs: { x: b(false) } })
+			}
+		}
+	})
+	it('never admits a prefix proof on exhaustion, oversize or infinite domains', () => {
+		expect(verifyFinite(resolved(decision(x)), new EvaluationBudget(0)).status)
+			.toBe('unverified')
+		expect(verifyFinite(resolved(decision(x)), undefined, 1).status)
+			.toBe('unverified')
+		expect(verifyFinite(resolved(decision(b(true), { inputs: { n: { type: 'number' } } }))).status)
+			.toBe('unverified')
+		const expensive = decision(b(true), { inputs: {}, constraints: [{ op: 'all', args: Array.from({ length: 100 }, () => ({ op: 'all', args: [] })) }] })
+		expect(verifyFinite(resolved(expensive), new EvaluationBudget(20)).status)
+			.toBe('unverified')
+		expect(verifyFinite(resolved(expensive), new EvaluationBudget(1000)).status)
+			.toBe('valid')
+	})
+	it('uses exact finite fallback only for a resource limit and never for a replay mismatch', () => {
+		const solve = vi.spyOn(solver, 'solve')
+		try {
+			solve.mockReturnValue({ status: 'unknown', reason: 'budget' })
+			expect(createDefinition(decision(x)).status)
+				.toBe('valid')
+			expect(createDefinition(decision(call, { defs: { child } })).diagnostics[0]?.code)
+				.toBe('DECISION_NOT_TOTAL')
+			expect(createDefinition(decision(b(true), { inputs: { n: { type: 'number' } } })).status)
+				.toBe('unverified')
+			solve.mockReturnValue({ status: 'sat', witness: [b(true)] })
+			expect(createDefinition(decision(x)).diagnostics[0]?.code)
+				.toBe('VERIFICATION_MISMATCH')
+		}
+		finally {
+			solve.mockRestore()
+		}
+	})
+})
+
+describe('finite and symbolic analysis differential', () => {
+	it('matches symbolic verdicts, assertion quantifiers, and shadowing with generated branch orders', () => {
+		fc.assert(fc.property(fc.array(fc.tuple(fc.boolean(), fc.boolean()), { minLength: 1, maxLength: 6 }), fc.boolean(), fc.boolean(), (cases, useConstraint, fallback) => {
+			const d = decision(x, {
+				...(useConstraint ? { constraints: [eq(x, b(true))] } : {}),
+				entry: 'branch',
+				nodes: {
+					branch: { kind: 'branch', cases: cases.map(([condition, output]) => ({ condition: eq(x, b(condition)), then: output ? 'yes' : 'no' })), fallback: fallback ? 'yes' : 'no' },
+					yes: { kind: 'result', value: b(true) },
+					no: { kind: 'result', value: b(false) },
+				},
+				assertions: {
+					all: { kind: 'forall', assert: eq({ result: true }, b(true)) },
+					some: { kind: 'exists', assert: eq({ result: true }, b(false)) },
+					empty: { kind: 'forall', when: { op: 'any', args: [] }, assert: eq(x, b(false)) },
+				},
+			})
+			const structure = resolved(d)
+			const finite = verifyFinite(structure)
+			const symbolic = verify(structure)
+			expect(finite.status)
+				.toBe(symbolic.status)
+			if (!finite.valid || !symbolic.valid)
+				throw new Error('Invalid generated graph')
+			const branchTargets = cases.map((_, index) => target(['nodes', 'branch', 'cases', index, 'then']))
+			for (const [kind, targets] of [
+				['reachability', [...branchTargets, target(['nodes', 'branch', 'fallback']), target(['nodes', 'yes'])]],
+				['shadowing', branchTargets],
+				['assertion', ['all', 'some', 'empty'].map(name => target(['assertions', name]))],
+			] as const) {
+				const symbolicReport = analyzeInternal(symbolic.data, { kind, targets })
+				for (const [index, t] of targets.entries()) {
+					const actual = analyzeFiniteTarget(structure, kind, t)!
+					const expected = symbolicReport.results[index]!
+					expect(actual.verdict)
+						.toBe(expected.verdict)
+					if ('vacuous' in expected) {
+						expect(actual)
+							.toMatchObject({ vacuous: expected.vacuous })
+					}
+					if ('witness' in actual && actual.witness) {
+						expect(evaluate(finite.data, actual.witness.inputs))
+							.toMatchObject({ success: true, output: actual.witness.output, terminal: actual.witness.terminal })
+					}
+				}
+			}
+		}), { numRuns: 100 })
+	})
+	it('does not hide assertion faults, even after a quantifier witness, and distinguishes an undefined guard', () => {
+		const structure = resolved(decision(x, {
+			defs: { child },
+			assertions: {
+				fault: { kind: 'exists', assert: eq(call, b(true)) },
+				guard: { kind: 'forall', when: eq(call, b(false)), assert: eq(x, b(true)) },
+				skip: { kind: 'forall', when: not(eq(x, x)), assert: eq(call, b(true)) },
+			},
+		}))
+		expect(analyzeFiniteTarget(structure, 'assertion', target(['assertions', 'fault'])))
+			.toMatchObject({ verdict: 'invalid', vacuous: false, witness: { inputs: { x: b(false) } } })
+		expect(analyzeFiniteTarget(structure, 'assertion', target(['assertions', 'guard'])))
+			.toMatchObject({ verdict: 'invalid', vacuous: 'unknown' })
+		expect(analyzeFiniteTarget(structure, 'assertion', target(['assertions', 'skip'])))
+			.toMatchObject({ verdict: 'satisfied', vacuous: true })
+	})
+	it('preserves unknown on incomplete fallback and retains invalid selectors in public reports', () => {
+		const d = decision(x, { assertions: { a: { kind: 'forall', assert: eq(x, b(true)) } } })
+		const validated = handle(d)
+		const structure = getStructure(validated)!
+		const a = target(['assertions', 'a'])
+		expect(analyzeFiniteTarget(structure, 'assertion', a, new EvaluationBudget(0)))
+			.toBeUndefined()
+		expect(analyzeFiniteTarget(structure, 'assertion', a, undefined, 1))
+			.toBeUndefined()
+		expect(analyzeFiniteTarget(structure, 'assertion', target(['missing'])))
+			.toBeUndefined()
+		const solve = vi.spyOn(solver, 'solve')
+			.mockReturnValue({ status: 'unknown', reason: 'budget' })
+		try {
+			const report = analyze(validated, { kind: 'assertion', targets: [a, target(['missing'])] })
+			expect(report.status)
+				.toBe('invalid')
+			expect(report.results)
+				.toMatchObject([{ verdict: 'violated', vacuous: false }, { verdict: 'query-error' }])
+		}
+		finally {
+			solve.mockRestore()
+		}
+	})
+})
