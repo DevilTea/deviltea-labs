@@ -34,7 +34,16 @@ export function queryDiagnostic(code: string, message: string, path: SourcePath 
 	return { code, message, severity: 'error', path }
 }
 export function validPath(path: unknown): path is SourcePath {
-	return Array.isArray(path) && path.every(part => typeof part === 'string' || (Number.isSafeInteger(part) && part >= 0))
+	if (!Array.isArray(path))
+		return false
+	for (let index = 0; index < path.length; index++) {
+		if (!Object.hasOwn(path, index))
+			return false
+		const part = path[index]
+		if (typeof part !== 'string' && !(Number.isSafeInteger(part) && part >= 0))
+			return false
+	}
+	return true
 }
 export function getGraph(definition: ValidatedDefinition, projection: GraphProjection): GraphResult {
 	const structure = getStructure(definition)

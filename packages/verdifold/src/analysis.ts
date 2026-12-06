@@ -54,10 +54,13 @@ function relative(scope: Scope, path: SourcePath): SourcePath | undefined {
 	return pathKey(path.slice(0, scope.path.length)) === pathKey(scope.path) ? path.slice(scope.path.length) : undefined
 }
 function occurrence(structure: ResolvedStructure, target: AnalysisTarget): Scope | undefined {
-	if (!target || !validPath(target.path) || !Array.isArray(target.invocationPath) || !target.invocationPath.every(validPath))
+	if (!target || !validPath(target.path) || !Array.isArray(target.invocationPath))
 		return undefined
 	let scope = structure.root
-	for (const call of target.invocationPath) {
+	for (let index = 0; index < target.invocationPath.length; index++) {
+		const call = target.invocationPath[index]
+		if (!Object.hasOwn(target.invocationPath, index) || !validPath(call))
+			return undefined
 		const local = relative(scope, call)
 		if (!local || !['nodes', 'bindings', 'constraints'].includes(local[0] as string))
 			return undefined

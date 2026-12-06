@@ -397,3 +397,22 @@ describe('analysis evidence replay safety', () => {
 		}
 	})
 })
+
+describe('sparse JavaScript query paths', () => {
+	it('rejects holes in invocation paths without throwing or losing neighboring results', () => {
+		const validated = handle(root)
+		const sparse = Array.from({ length: 1 }, () => [] as string[])
+		delete sparse[0]
+		const report = analyze(validated, { kind: 'reachability', targets: [branch(0), target([], sparse), branch(1)] })
+		expect(report.status)
+			.toBe('invalid')
+		expect(report.results.map(item => item.verdict))
+			.toEqual(['reachable', 'query-error', 'unreachable'])
+	})
+	it('rejects holes in a source path', () => {
+		const path = ['nodes', 'check']
+		delete path[0]
+		expect(analyze(handle(root), { kind: 'reachability', targets: [target(path)] }))
+			.toMatchObject({ status: 'invalid', results: [{ verdict: 'query-error' }] })
+	})
+})
