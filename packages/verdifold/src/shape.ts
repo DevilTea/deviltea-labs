@@ -82,6 +82,17 @@ const definitions = definitionSchema.$defs as Record<string, Shape>
 const root = definitionSchema as Shape
 const patterns = new Map<string, RegExp>()
 
+/** Prefer errors from an explicitly selected object variant over unrelated variants. */
+function matchesDiscriminator(schema: Shape, value: unknown): boolean {
+	if (typeof value !== 'object' || value === null || Array.isArray(value))
+		return false
+	const record = value as Record<string, unknown>
+	return Object.entries(schema.properties ?? {})
+		.some(([key, property]) =>
+			Object.hasOwn(record, key) && ((Object.hasOwn(property, 'const') && record[key] === property.const) || property.enum?.includes(record[key])),
+		)
+}
+
 function checkShape(schema: Shape, value: unknown, path: SourcePath, budget: { remaining: number }): ShapeError | undefined {
 	if (--budget.remaining < 0)
 		throw new InspectionLimit('Schema inspection budget exhausted')
@@ -91,12 +102,19 @@ function checkShape(schema: Shape, value: unknown, path: SourcePath, budget: { r
 	if (schema.oneOf) {
 		let matches = 0
 		let best: ShapeError | undefined
+		let bestMatches = false
 		for (const alternative of schema.oneOf) {
 			const result = checkShape(alternative, value, path, budget)
-			if (!result)
+			if (!result) {
 				matches++
-			else if (!best || result.path.length > best.path.length)
-				best = result
+			}
+			else {
+				const matches = matchesDiscriminator(alternative, value)
+				if (!best || (matches && !bestMatches) || (matches === bestMatches && result.path.length > best.path.length)) {
+					best = result
+					bestMatches = matches
+				}
+			}
 		}
 		return matches === 1 ? undefined : matches > 1 ? error('Ambiguous schema variant') : best ?? error('No schema variant matched')
 	}

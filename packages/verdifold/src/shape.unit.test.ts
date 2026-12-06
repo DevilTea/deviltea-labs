@@ -163,3 +163,68 @@ describe('jSON snapshot and schema diagnostic boundaries', () => {
 		}
 	})
 })
+
+describe('snapshot diagnostics and malformed schema variants', () => {
+	it('keeps qualified, meaningful JSON errors for invalid primitives, sparse arrays, and object descriptors', () => {
+		const cycle: Record<string, unknown> = {}
+		cycle.self = cycle
+		const sparse: unknown[] = []
+		sparse.length = 2
+		const disguisedHole = Object.assign(sparse, { extra: true, another: false })
+		const nonEnumerable = Object.defineProperty({}, 'hidden', { value: 1 })
+		const cases: [unknown, (string | number)[]][] = [
+			[{ bad: Infinity }, ['bad']],
+			[{ bad: undefined }, ['bad']],
+			[{ bad: cycle }, ['bad', 'self']],
+			[{ bad: disguisedHole }, ['bad', 0]],
+			[{ bad: Object.assign([1], { extra: true }) }, ['bad']],
+			[{ bad: new Date() }, ['bad']],
+			[{ bad: { [Symbol('key')]: 1 } }, ['bad']],
+			[{ bad: nonEnumerable }, ['bad', 'hidden']],
+		]
+		// An empty array is valid JSON, but invalid as an extra definition property.
+		for (const [source, path] of cases) {
+			const result = readDefinition(source)
+			expect(result)
+				.toMatchObject({ diagnostic: { code: 'JSON_INVALID', severity: 'error', path } })
+			if ('definition' in result)
+				throw new Error('invalid JSON accepted')
+			expect(result.diagnostic.message.length)
+				.toBeGreaterThan(0)
+		}
+		expect(snapshotJson({ bad: [] }))
+			.toEqual({ bad: [] })
+	})
+	it('converts unexpected object inspection failures into JSON_INVALID', () => {
+		const source = new Proxy({}, {
+			ownKeys() {
+				throw new TypeError('fixture trap')
+			},
+		})
+		expect(readDefinition(source))
+			.toEqual({ diagnostic: { code: 'JSON_INVALID', severity: 'error', path: [], message: 'Unable to inspect supplied JSON value' } })
+	})
+	it('uses qualified, nonempty diagnostics for missing properties, invalid tuples and enum values', () => {
+		const fixtures: [unknown, (string | number)[]][] = [
+			[{ inputs: {}, output: { type: 'integer' }, nodes: minimal.nodes }, ['entry']],
+			[{ ...minimal, nodes: { a: { kind: 'result' } } }, ['nodes', 'a', 'value']],
+			[{ ...minimal, constraints: null }, ['constraints']],
+			[{ ...minimal, constraints: [{ op: 'eq', args: [{ input: 'x' }] }] }, ['constraints', 0, 'args']],
+			[{ ...minimal, constraints: [{ op: 'eq', args: [{ input: 'x' }, { input: 'x' }, { input: 'x' }] }] }, ['constraints', 0, 'args']],
+			[{ ...minimal, output: { type: 'enum', values: ['duplicate', 'duplicate'] } }, ['output', 'values']],
+			[{ ...minimal, output: { type: 'enum', values: [] } }, ['output', 'values']],
+			[{ ...minimal, nodes: { a: { kind: 'result', value: { type: 'integer', value: 'bad' } } } }, ['nodes', 'a', 'value', 'value']],
+		]
+		for (const [source, path] of fixtures) {
+			expect(validate(source))
+				.toBe(false)
+			const result = readDefinition(source)
+			expect(result)
+				.toMatchObject({ diagnostic: { code: 'SCHEMA_INVALID', severity: 'error', path } })
+			if ('definition' in result)
+				throw new Error('invalid fixture accepted')
+			expect(result.diagnostic.message.length)
+				.toBeGreaterThan(0)
+		}
+	})
+})
