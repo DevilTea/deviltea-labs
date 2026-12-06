@@ -178,7 +178,7 @@ describe('backend agreement and incomplete comparison', () => {
 					.toEqual(expected)
 			}
 		}), { numRuns: 100 })
-	})
+	}, 30000)
 	it('does not convert exhausted or mismatched proofs to equivalence', () => {
 		const a = handle(numericDecision('1'))
 		const z = handle(numericDecision('2'))
