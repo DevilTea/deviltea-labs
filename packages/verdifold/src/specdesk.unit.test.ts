@@ -1,6 +1,8 @@
 import type { Assertion, Definition, Expression, Literal, Predicate, RuntimeValue, ScalarDomain } from './index'
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import { getStructure } from './definition'
+import { flattenFinite } from './flatten-finite'
 import { analyze, compareDefinitions, createDefinition, evaluate } from './index'
 
 interface Table {
@@ -74,6 +76,19 @@ describe('specDesk consumer baseline at 66cb012d', () => {
 				const expected: RuntimeValue = { type: 'record', fields: Object.fromEntries([...row.hits, row.infeasible].map((value, i) => [names[i]!, b(value)])) }
 				expect(evaluate(graph, row.inputs))
 					.toMatchObject({ success: true, output: expected })
+			}
+			const flat = flattenFinite(getStructure(graph)!, graph)
+			if (flat.status !== 'complete')
+				throw new Error(JSON.stringify(flat))
+			for (const row of raw) {
+				const expected = evaluate(graph, row.inputs)
+				const actual = evaluate(flat.data, row.inputs)
+				expect(actual.success)
+					.toBe(true)
+				if (expected.success && actual.success) {
+					expect(actual.output)
+						.toEqual(expected.output)
+				}
 			}
 			const reordered = validated({ ...definition, inputs: Object.fromEntries(Object.entries(inputs)
 				.reverse()) })

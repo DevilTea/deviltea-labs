@@ -1,0 +1,115 @@
+import type { Definition, Literal } from './types'
+import { describe, expect, it } from 'vitest'
+import { getStructure } from './definition'
+import { EvaluationBudget } from './finite-inputs'
+import { flattenFinite } from './flatten-finite'
+import { analyze, compareDefinitions, createDefinition, evaluate } from './index'
+
+const b = (value: boolean): Literal => ({ type: 'boolean', value })
+const n = (value: string): Literal => ({ type: 'number', value })
+const bool = { type: 'boolean' } as const
+const child: Definition = {
+	inputs: { flag: bool },
+	output: { type: 'number' },
+	entry: 'start',
+	nodes: {
+		start: { kind: 'branch', cases: [{ condition: { op: 'eq', args: [{ input: 'flag' }, b(true)] }, then: 'yes' }], fallback: 'no' },
+		yes: { kind: 'result', value: n('1.00') },
+		no: { kind: 'result', value: { type: 'integer', value: '1' } },
+	},
+}
+function graph(): Definition {
+	return {
+		inputs: { flag: bool, allowed: bool },
+		constraints: [{ op: 'eq', args: [{ input: 'allowed' }, b(true)] }],
+		output: child.output,
+		defs: { child },
+		bindings: { pure: { input: 'flag' }, unused: { op: 'call', decision: 'child', args: { flag: { input: 'flag' } } } },
+		entry: 'end',
+		nodes: { end: { kind: 'result', value: { binding: 'unused' } } },
+		assertions: { positive: { kind: 'forall', when: { op: 'eq', args: [{ binding: 'pure' }, b(true)] }, assert: { op: 'gt', args: [{ result: true }, n('0')] } } },
+	}
+}
+function valid(d: Definition) {
+	const checked = createDefinition(d)
+	if (!checked.valid)
+		throw new Error(JSON.stringify(checked))
+	return checked.data
+}
+describe('finite flattening candidate', () => {
+	it('preserves legal inputs, exact numeric tags and spellings, root assertion and observed source origins', () => {
+		const original = valid(graph())
+		const result = flattenFinite(getStructure(original)!, original)
+		expect(result.status)
+			.toBe('complete')
+		if (result.status !== 'complete')
+			throw new Error(JSON.stringify(result))
+		expect(result.data.definition.defs)
+			.toBeUndefined()
+		expect(result.data.definition.bindings)
+			.toEqual({ pure: { input: 'flag' } })
+		expect(result.data.definition.assertions)
+			.toEqual(original.definition.assertions)
+		expect(result.data.definition.nodes)
+			.toHaveProperty('entry')
+		expect(compareDefinitions(original, result.data).status)
+			.toBe('equivalent')
+		for (const flag of [false, true]) {
+			for (const allowed of [false, true]) {
+				const inputs = { flag: b(flag), allowed: b(allowed) }
+				const before = evaluate(original, inputs)
+				const after = evaluate(result.data, inputs)
+				expect(before.success)
+					.toBe(after.success)
+				if (before.success && after.success) {
+					expect(before.output)
+						.toEqual(after.output)
+				}
+			}
+		}
+		expect(result.provenance.sources)
+			.toContainEqual({ path: ['defs', 'child', 'nodes', 'yes'], invocationPath: [['bindings', 'unused']] })
+		const query = { kind: 'assertion', targets: [{ path: ['assertions', 'positive'], invocationPath: [] }] } as const
+		expect(analyze(original, query).results[0])
+			.toMatchObject({ verdict: 'satisfied', vacuous: false })
+		expect(analyze(result.data, query).results[0])
+			.toMatchObject({ verdict: 'satisfied', vacuous: false })
+	})
+	it('reports unsupported nested or call-dependent assertions rather than removing them', () => {
+		const d = graph()
+		const assertion = { kind: 'forall', assert: { op: 'eq', args: [n('1'), { result: true }] } } as const
+		const nested = valid({ ...d, defs: { child: { ...child, assertions: { test: assertion } } } })
+		expect(flattenFinite(getStructure(nested)!, nested))
+			.toMatchObject({ status: 'unsupported' })
+		const call = valid({ ...d, assertions: { test: { kind: 'forall', assert: { op: 'eq', args: [{ binding: 'unused' }, n('1')] } } } })
+		expect(flattenFinite(getStructure(call)!, call))
+			.toMatchObject({ status: 'unsupported' })
+	})
+	it('bounds expansion and rejects numeric root enumeration', () => {
+		const original = valid(graph())
+		const s = getStructure(original)!
+		expect(flattenFinite(s, original, new EvaluationBudget(0)))
+			.toMatchObject({ status: 'incomplete' })
+		expect(flattenFinite(s, original, undefined, 1))
+			.toMatchObject({ status: 'incomplete' })
+		expect(flattenFinite(s, original, undefined, undefined, 1))
+			.toMatchObject({ status: 'incomplete' })
+		expect(flattenFinite(s, original, undefined, undefined, undefined, 1))
+			.toMatchObject({ status: 'unsupported' })
+		const numeric = valid({ ...graph(), inputs: { flag: bool, allowed: bool, x: { type: 'number' } } })
+		expect(flattenFinite(getStructure(numeric)!, numeric))
+			.toMatchObject({ status: 'unsupported' })
+	})
+	it('handles an empty root product and a constant exact output', () => {
+		const original = valid({ inputs: {}, output: bool, entry: 'end', nodes: { end: { kind: 'result', value: b(true) } } })
+		const result = flattenFinite(getStructure(original)!, original)
+		expect(result.status)
+			.toBe('complete')
+		if (result.status === 'complete') {
+			expect(result.data.definition.nodes)
+				.toEqual({ out0: { kind: 'result', value: b(true) } })
+			expect(result.data.definition.constraints)
+				.toBeUndefined()
+		}
+	})
+})

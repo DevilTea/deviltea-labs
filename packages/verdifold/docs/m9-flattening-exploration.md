@@ -85,3 +85,24 @@ need dedicated tests.
 - Implement bounded specialization and independently tested finite fallback,
   explicit unsupported/limit/proof failure outcomes, provenance and assertion
   treatment before introducing a stable public transformation contract.
+
+## Internal finite implementation follow-up
+
+The isolated M9 development branch now contains an internal finite candidate
+compiler, not a public export. It groups exact output representations,
+reconstructs a restricted root acceptance set when necessary, retains
+call-free root assertions and their transitive bindings, and refuses
+composition-dependent assertions. It maps each generated node to a pool of
+observed original node/result source targets, including invocation paths.
+This is contributing-source evidence, not a reconstructed trace. Rejected
+assignments do not contribute to node provenance. Limits cover assignment
+count, evaluator work, trace length, node count and combined candidate and
+provenance serialized size (UTF-16 code units).
+
+Both SpecDesk match-vector fixtures pass the compiler's default budgets and
+the comparison gate after deduplicating shared provenance source paths.
+All 226 outputs match the original graphs. Additional tests exercise exact
+numeric tags and spelling over finite roots, root rejection, preserved
+assertions, provenance, unsupported assertions, zero-input graphs, and
+resource limits. The symbolic compiler, unified API, full workspace and new
+mutation gate remain pending.
