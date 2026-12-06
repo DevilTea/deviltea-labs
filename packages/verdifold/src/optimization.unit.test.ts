@@ -122,3 +122,56 @@ describe('conservative optimization', () => {
 		}), { numRuns: 100 })
 	}, 30000)
 })
+
+describe('constant-folding boundaries', () => {
+	it('preserves unknown membership and negation while folding only decisive junctions', () => {
+		const membership: Predicate = { op: 'in', args: [{ input: 'x' }, [b(true)]] }
+		const unknownNegation: Predicate = { op: 'not', args: [membership] }
+		const unknownAll: Predicate = { op: 'all', args: [eq('y', true), { op: 'all', args: [] }] }
+		const unknownAny: Predicate = { op: 'any', args: [eq('y', false), { op: 'any', args: [] }] }
+		const d: Definition = {
+			inputs: { x: bool, y: bool },
+			output: { type: 'number' },
+			entry: 'check',
+			nodes: {
+				check: {
+					kind: 'branch',
+					cases: [
+						{ condition: { op: 'all', args: [membership, { op: 'any', args: [] }] }, then: 'dead' },
+						{ condition: { op: 'in', args: [n('1.000'), [n('1.001'), n('2')]] }, then: 'dead' },
+						{ condition: unknownNegation, then: 'negative' },
+						{ condition: unknownAll, then: 'positive' },
+						{ condition: unknownAny, then: 'fallback' },
+						{ condition: { op: 'any', args: [membership, { op: 'in', args: [n('1.000'), [n('1')]] }] }, then: 'fallback' },
+						{ condition: { op: 'all', args: [] }, then: 'dead' },
+					],
+					fallback: 'dead',
+				},
+				dead: { kind: 'result', value: n('99') },
+				negative: { kind: 'result', value: n('-1') },
+				positive: { kind: 'result', value: n('1.00') },
+				fallback: { kind: 'result', value: n('1.0') },
+			},
+		}
+		const original = valid(d)
+		const optimized = optimizeDefinition(original)
+		if (optimized.status !== 'complete')
+			throw new Error(JSON.stringify(optimized))
+		expect(optimized.data.definition.nodes)
+			.toEqual({
+				check: { kind: 'branch', cases: [{ condition: unknownNegation, then: 'negative' }, { condition: unknownAll, then: 'positive' }], fallback: 'fallback' },
+				negative: d.nodes.negative,
+				positive: d.nodes.positive,
+				fallback: d.nodes.fallback,
+			})
+		for (const x of [false, true]) {
+			for (const y of [false, true]) {
+				const output = !x ? n('-1') : y ? n('1.00') : n('1.0')
+				for (const data of [original, optimized.data]) {
+					expect(evaluate(data, { x: b(x), y: b(y) }))
+						.toMatchObject({ success: true, output })
+				}
+			}
+		}
+	})
+})

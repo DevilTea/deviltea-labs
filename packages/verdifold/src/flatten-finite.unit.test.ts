@@ -1,9 +1,11 @@
 import type { Definition, Literal } from './types'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { getStructure } from './definition'
+import * as evaluation from './evaluation'
 import { EvaluationBudget } from './finite-inputs'
 import { flattenFinite } from './flatten-finite'
 import { analyze, compareDefinitions, createDefinition, evaluate } from './index'
+import * as transformation from './transformation-common'
 
 const b = (value: boolean): Literal => ({ type: 'boolean', value })
 const n = (value: string): Literal => ({ type: 'number', value })
@@ -111,5 +113,75 @@ describe('finite flattening candidate', () => {
 			expect(result.data.definition.constraints)
 				.toBeUndefined()
 		}
+	})
+})
+
+describe('finite flatten replay admission', () => {
+	const terminal = { path: ['nodes', 'end'], invocationPath: [] }
+	const constant = valid({ inputs: {}, output: { type: 'number' }, entry: 'end', nodes: { end: { kind: 'result', value: n('1.00') } } })
+	const structure = getStructure(constant)!
+	it('does not admit incomplete traces or unexpected runtime failures', () => {
+		const trace = vi.spyOn(evaluation, 'traceInternal')
+		try {
+			trace.mockReturnValue({ status: 'incomplete', events: [], result: { success: true, output: n('1.00'), terminal } })
+			expect(flattenFinite(structure, constant))
+				.toEqual({ status: 'incomplete', reason: 'Provenance trace exceeded its limit' })
+			for (const diagnostic of [
+				{ code: 'INPUT_CONSTRAINT', details: { invocationPath: [['nested']] } },
+				{ code: 'INPUT_CONSTRAINT', details: { invocationPath: 'invalid' } },
+				{ code: 'INPUT_DOMAIN', details: { invocationPath: [] } },
+				{ code: 'INPUT_CONSTRAINT' },
+			]) {
+				trace.mockReturnValue({ status: 'complete', events: [], result: { success: false, diagnostics: [{ ...diagnostic, severity: 'error', path: [], message: 'fixture' }] } })
+				expect(flattenFinite(structure, constant))
+					.toEqual({ status: 'proof-failed', reason: 'Validated snapshot evaluation could not be replayed' })
+			}
+			trace.mockReturnValue({ status: 'complete', events: [], result: { success: false, diagnostics: [{ code: 'INPUT_CONSTRAINT', severity: 'error', path: [], message: 'fixture', details: { invocationPath: [] } }] } })
+			expect(flattenFinite(structure, constant))
+				.toEqual({ status: 'proof-failed', reason: 'Validated snapshot has no successful assignment' })
+		}
+		finally {
+			trace.mockRestore()
+		}
+	})
+	it('rejects a representation-only change and a root acceptance mismatch during independent replay', () => {
+		const admitted = flattenFinite(structure, constant)
+		if (admitted.status !== 'complete')
+			throw new Error(JSON.stringify(admitted))
+		const proof = vi.spyOn(transformation, 'verifyTransformationCandidate')
+			.mockReturnValue(admitted)
+		const replay = vi.spyOn(evaluation, 'evaluateInternal')
+		const success = { success: true, output: n('1.00'), terminal } as const
+		try {
+			replay.mockImplementation(s => s === structure ? success : { ...success, output: n('1.0') })
+			expect(flattenFinite(structure, constant))
+				.toEqual({ status: 'proof-failed', reason: 'Exact output representation differs' })
+			replay.mockImplementation(s => s === structure ? success : { success: false, diagnostics: [{ code: 'INPUT_CONSTRAINT', severity: 'error', message: 'fixture', path: [], details: { invocationPath: [] } }] })
+			expect(flattenFinite(structure, constant))
+				.toEqual({ status: 'proof-failed', reason: 'Root acceptance differs during exact replay' })
+		}
+		finally {
+			replay.mockRestore()
+			proof.mockRestore()
+		}
+	})
+	it('only associates real contributing nodes with the exact output group', () => {
+		const original = valid(graph())
+		const result = flattenFinite(getStructure(original)!, original)
+		if (result.status !== 'complete')
+			throw new Error(JSON.stringify(result))
+		const { nodes, sources } = result.provenance
+		const source = (name: string) => ({ path: ['defs', 'child', 'nodes', name], invocationPath: [['bindings', 'unused']] })
+		expect(new Set(sources.map(s => JSON.stringify(s))).size)
+			.toBe(sources.length)
+		expect(sources)
+			.toEqual([
+				{ path: ['nodes', 'end'], invocationPath: [] },
+				source('start'),
+				source('no'),
+				source('yes'),
+			])
+		expect(nodes)
+			.toEqual({ out0: [0, 1, 2], out1: [0, 1, 3], entry: [0, 1, 2, 3] })
 	})
 })
