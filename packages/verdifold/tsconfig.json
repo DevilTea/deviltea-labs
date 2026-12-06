@@ -5,6 +5,7 @@
 	},
 	"include": [
 		"src/**/*.ts",
+		"tests/oracles/**/*.ts",
 		"vitest.config.ts",
 		"tsdown.config.ts"
 	]
