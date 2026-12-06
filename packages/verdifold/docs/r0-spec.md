@@ -263,10 +263,10 @@ Tests provide regression evidence, not a mathematical proof of the implementatio
 
 ## 12. Implementation readiness and unresolved details
 
-Accepted: core behavioral model, synchronous API direction, dedicated solver design, validation/evaluation separation, analysis/trace design, and roadmap. M1 and M2 are complete and accepted; M3 internal evaluator and trace are implemented and tested. Runtime value/trace spelling is accepted.
+Accepted: core behavioral model, synchronous API direction, dedicated solver design, validation/evaluation separation, analysis/trace design, and roadmap. M1–M3 are complete and accepted; M4 solver, mandatory verification, and validated execution are implemented and tested. Runtime value/trace spelling is accepted. M4 implementation details are documented in [solver](m4-solver.md) and [verification](m4-verification.md).
 
 M1 resolved the serialized schema, fixtures, and decimal grammar. Concrete APIs are finalized as their respective milestones are implemented. Where a genuinely new important public contract is needed, record it as a proposed delta rather than silently approving it. Internal representation, file organization, exact data structures, and testing machinery are implementation details constrained by the above requirements.
 
-Repository/package identity is now established: Verdifold in the DevilTea Labs monorepo. M1–M3 local implementation is authorized (M1–M3 contracts accepted); local commits are authorized; push, publish and merge are not authorized.
+Repository/package identity is now established: Verdifold in the DevilTea Labs monorepo. M1–M4 local implementation is authorized; local commits are authorized; push, publish and merge are not authorized.
 
-Next: implement M4 solver and symbolic verification. Avoid expanding R0 unless an actual inconsistency or infeasibility is discovered.
+Next: review M4 and proceed to M5 graph, paths, reachability, shadowing and assertions. Avoid expanding R0 unless an actual inconsistency or infeasibility is discovered.

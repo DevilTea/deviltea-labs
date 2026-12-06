@@ -1,3 +1,6 @@
+export type { CreateDefinitionResult, ValidatedDefinition } from './definition'
+export { createDefinition, evaluate, trace } from './definition'
+export type { AnalysisTarget, EvaluationResult, RecordValue, RuntimeInputs, RuntimeValue, TraceEvent, TraceResult } from './evaluation-types'
 export type { GraphEdge, GraphProjection, GraphVertex, InspectionGraphs, InspectionResult, NarrowingObligation } from './inspection-types'
 export { definitionSchema } from './schema'
 export { inspectDefinition } from './structure'

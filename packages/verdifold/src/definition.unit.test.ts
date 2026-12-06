@@ -1,0 +1,173 @@
+import type { ValidatedDefinition } from './index'
+import type { Definition, Expression, Literal, Predicate } from './types'
+import fc from 'fast-check'
+import { describe, expect, it } from 'vitest'
+import { orderDiscount } from '../fixtures/order-discount'
+import { verify } from './definition'
+import { evaluateInternal } from './evaluation'
+import { createDefinition, evaluate, trace } from './index'
+import { resolveStructure } from './structure'
+
+const bool = (value: boolean): Literal => ({ type: 'boolean', value })
+const num = (value: string): Literal => ({ type: 'number', value })
+const tag = (value: string): Literal => ({ type: 'enum', value })
+const eq = (a: Expression, b: Expression): Predicate => ({ op: 'eq', args: [a, b] })
+const input = (name: string): Expression => ({ input: name })
+const call = (decision: string, args: Record<string, Expression> = {}): Expression => ({ op: 'call', decision, args })
+function decision(value: Expression = bool(true), extras: Partial<Definition> = {}): Definition {
+	return { inputs: {}, output: { type: 'boolean' }, entry: 'return', nodes: { return: { kind: 'result', value } }, ...extras }
+}
+function resolved(definition: Definition) {
+	const result = resolveStructure(definition)
+	if ('diagnostic' in result || result.structure.diagnostics.length)
+		throw new Error('Fixture is structurally invalid')
+	return result.structure
+}
+function validated(definition: Definition): ValidatedDefinition {
+	const result = createDefinition(definition)
+	expect(result)
+		.toMatchObject({ valid: true, status: 'valid' })
+	if (!result.valid)
+		throw new Error(JSON.stringify(result.diagnostics))
+	return result.data
+}
+const sub = decision(bool(true), {
+	inputs: { x: { type: 'boolean' } },
+	constraints: [eq(input('x'), bool(true))],
+})
+const check = call('check', { x: input('x') })
+function root(value: Expression, extras: Partial<Definition> = {}): Definition {
+	return decision(value, {
+		inputs: { x: { type: 'boolean' } },
+		defs: { check: sub },
+		...extras,
+	})
+}
+
+describe('mandatory verification and trusted execution', () => {
+	it('validates and executes the composed canonical fixture', () => {
+		const handle = validated(orderDiscount)
+		const inputs = { total: num('1000'), member: bool(true) }
+		expect(evaluate(handle, inputs))
+			.toMatchObject({ success: true, output: { type: 'record', fields: { rate: num('0.1'), eligible: bool(true) } } })
+		expect(trace(handle, inputs).result)
+			.toEqual(evaluate(handle, inputs))
+		expect(trace(handle, inputs, 0).status)
+			.toBe('incomplete')
+		expect(evaluate(handle, { ...inputs, total: num('-1') }))
+			.toMatchObject({ success: false, diagnostics: [{ code: 'INPUT_CONSTRAINT' }] })
+	})
+	it('rejects malformed and structurally invalid definitions', () => {
+		expect(createDefinition(null))
+			.toMatchObject({ valid: false, status: 'invalid' })
+		expect(createDefinition(decision(input('missing'))))
+			.toMatchObject({ valid: false, status: 'invalid' })
+	})
+	it('rejects an empty legal domain', () => {
+		expect(createDefinition(root(bool(true), { constraints: [eq(input('x'), bool(true)), eq(input('x'), bool(false))] })))
+			.toMatchObject({ valid: false, status: 'invalid', diagnostics: [{ code: 'INPUT_DOMAIN_EMPTY' }] })
+	})
+	it('replays a demanded failing call in the raw input contract', () => {
+		const definition = root(bool(true), { constraints: [eq(check, bool(true))] })
+		const result = createDefinition(definition)
+		expect(result)
+			.toMatchObject({ valid: false, status: 'invalid', diagnostics: [{ code: 'INPUT_CONTRACT_UNDEFINED', details: { witness: { inputs: { x: bool(false) } }, runtimeDiagnostic: { code: 'INPUT_CONSTRAINT' } } }] })
+	})
+	it('replays a failing call on legal input, but accepts a guarding assumption', () => {
+		expect(createDefinition(root(check)))
+			.toMatchObject({ valid: false, status: 'invalid', diagnostics: [{ code: 'DECISION_NOT_TOTAL', details: { witness: { inputs: { x: bool(false) } } } }] })
+		validated(root(check, { constraints: [eq(input('x'), bool(true))] }))
+	})
+	it('does not demand unused definitions, bindings, nodes, or skipped branches', () => {
+		const definition = root(bool(true), {
+			bindings: { unused: check },
+			entry: 'branch',
+			nodes: {
+				branch: { kind: 'branch', cases: [{ condition: { op: 'all', args: [] }, then: 'safe' }], fallback: 'unsafe' },
+				safe: { kind: 'result', value: bool(true) },
+				unsafe: { kind: 'result', value: { binding: 'unused' } },
+			},
+		})
+		validated(definition)
+	})
+	it('preserves all, any, not and in short circuit, including the subject of an empty in', () => {
+		for (const condition of [
+			{ op: 'any', args: [eq(input('x'), bool(false)), eq(check, bool(true))] },
+			{ op: 'not', args: [{ op: 'all', args: [eq(input('x'), bool(true)), eq(check, bool(false))] }] },
+			{ op: 'in', args: [input('x'), [bool(false), check]] },
+		] satisfies Predicate[]) {
+			validated(root(bool(true), { constraints: [condition] }))
+		}
+		expect(createDefinition(root(bool(true), { constraints: [{ op: 'in', args: [check, []] }] })))
+			.toMatchObject({ valid: false, status: 'invalid', diagnostics: [{ code: 'INPUT_CONTRACT_UNDEFINED' }, { code: 'INPUT_DOMAIN_EMPTY' }] })
+	})
+	it('validates numeric return and call argument narrowing over exact mathematical values', () => {
+		const narrow = decision(input('x'), { inputs: { x: { type: 'integer' } }, output: { type: 'integer' } })
+		const definition = decision(call('narrow', { x: input('x') }), { inputs: { x: { type: 'number' } }, output: { type: 'integer' }, defs: { narrow } })
+		expect(createDefinition(definition))
+			.toMatchObject({ valid: false, status: 'invalid', diagnostics: [{ code: 'DECISION_NOT_TOTAL', details: { runtimeDiagnostic: { code: 'INPUT_DOMAIN' } } }] })
+		validated({ ...definition, constraints: [eq(input('x'), num('9999999999999999999999999.000'))] })
+		expect(createDefinition(decision(input('x'), { inputs: { x: { type: 'number' } }, output: { type: 'integer' } })))
+			.toMatchObject({ valid: false, status: 'invalid', diagnostics: [{ code: 'DECISION_NOT_TOTAL', details: { runtimeDiagnostic: { code: 'OUTPUT_DOMAIN' } } }] })
+	})
+	it('validates enum narrowing through record call projection', () => {
+		const child = decision({ record: { tag: input('x') } }, {
+			inputs: { x: { type: 'enum', values: ['a', 'b'] } },
+			output: { type: 'record', fields: { tag: { type: 'enum', values: ['a', 'b'] } } },
+		})
+		const definition = decision({ field: 'tag', of: call('child', { x: input('x') }) }, {
+			inputs: child.inputs,
+			output: { type: 'enum', values: ['a'] },
+			defs: { child },
+		})
+		expect(createDefinition(definition))
+			.toMatchObject({ valid: false, status: 'invalid', diagnostics: [{ code: 'DECISION_NOT_TOTAL', details: { witness: { inputs: { x: tag('b') } } } }] })
+		validated({ ...definition, constraints: [eq(input('x'), tag('a'))] })
+	})
+	it('does not evaluate ordinary assertions while creating definitions', () => {
+		validated(decision(bool(true), { assertions: { false: { kind: 'forall', assert: eq({ result: true }, bool(false)) } } }))
+	})
+	it('fails closed for exhausted work budgets', () => {
+		for (const budgets of [[0, 1000], [1000, 0]] as const) {
+			expect(verify(resolved(root(check)), ...budgets))
+				.toMatchObject({ valid: false, status: 'unverified', diagnostics: [{ code: 'VERIFICATION_LIMIT' }] })
+		}
+	})
+	it('owns a frozen snapshot and rejects forged or cloned handles', () => {
+		const definition = decision()
+		const handle = validated(definition)
+		definition.nodes = {}
+		expect(Object.isFrozen(handle.definition.nodes))
+			.toBe(true)
+		expect(evaluate(handle, {}))
+			.toMatchObject({ success: true })
+		for (const forged of [{ ...handle }, JSON.parse(JSON.stringify(handle)), null]) {
+			expect(evaluate(forged as ValidatedDefinition, {}))
+				.toMatchObject({ success: false, diagnostics: [{ code: 'DEFINITION_NOT_VALIDATED' }] })
+			expect(trace(forged as ValidatedDefinition, {}).result)
+				.toMatchObject({ success: false })
+		}
+	})
+	it('agrees with exhaustive execution on generated bounded boolean graphs', () => {
+		fc.assert(fc.property(fc.array(fc.tuple(fc.boolean(), fc.boolean(), fc.boolean()), { minLength: 1, maxLength: 5 }), fc.boolean(), fc.boolean(), (cases, fallback, constrain) => {
+			const definition = root(bool(true), {
+				entry: 'branch',
+				constraints: constrain ? [eq(input('x'), bool(true))] : [],
+				nodes: {
+					branch: { kind: 'branch', cases: cases.map(([x, negate, demand], index) => ({
+						condition: negate ? { op: 'not', args: [eq(input('x'), bool(x))] } : eq(input('x'), bool(x)),
+						then: demand ? 'unsafe' : `safe${index}`,
+					})), fallback: fallback ? 'unsafe' : 'safe' },
+					unsafe: { kind: 'result', value: check },
+					safe: { kind: 'result', value: bool(true) },
+					...Object.fromEntries(cases.map((_, index) => [`safe${index}`, { kind: 'result', value: bool(true) }])),
+				},
+			})
+			const structure = resolved(definition)
+			const legal = constrain ? [true] : [true, false]
+			const expected = legal.every(x => evaluateInternal(structure, { x: bool(x) }).success)
+			expect(createDefinition(definition).status)
+				.toBe(expected ? 'valid' : 'invalid')
+		}), { numRuns: 150 })
+	})
+})

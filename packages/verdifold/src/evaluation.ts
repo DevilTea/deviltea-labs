@@ -87,7 +87,7 @@ function execute(structure: ResolvedStructure, raw: unknown, options: EngineOpti
 			severity: 'error',
 			path,
 			message,
-			details: { invocationPath: frame.invocationPath, phase: frame.phase, ...details },
+			details: { invocationPath: frame.invocationPath, phase: frame.phase, rootPhase: active[0]?.phase, ...details },
 		})
 	}
 	function* expression(frame: Frame, expr: Expression, path: SourcePath): Task<RuntimeValue> {
