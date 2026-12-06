@@ -217,3 +217,11 @@ After this run, the following additional changes were made:
 All 191 package tests (14 files), scoped ESLint and typecheck passed.
 The full mutation run against 8f38bf7 includes these changes and the
 numeric/finite oracle and sparse path tests added after adc359f.
+
+Workspace and packed-consumer verification against 8f38bf7 completed
+with exit code 0: 711 tests in 51 files, 95.45% workspace branch
+coverage, Node 24.20.0 and 22.22.1, TypeScript 6 positive/negative
+contracts and headless Chromium 153.0.8010.12. Full browser consumer:
+49,405 bytes / 16,297 bytes gzip; schema-only: 2,630 / 1,242.
+The new complete mutation run contains 3,804 mutants and passed its
+191-test initial run; its final score remains pending.
