@@ -416,3 +416,100 @@ describe('sparse JavaScript query paths', () => {
 			.toMatchObject({ status: 'invalid', results: [{ verdict: 'query-error' }] })
 	})
 })
+
+describe('selector occurrence and evidence boundaries', () => {
+	it('rejects incorrect nested scope prefixes and non-call invocation paths', () => {
+		const inner = decision(call('leaf', { x: input('x') }), { inputs: child.inputs, defs: { leaf: child } })
+		const validated = handle(decision(call('inner', { x: input('x') }), { inputs: child.inputs, defs: { inner } }))
+		const outer = ['nodes', 'result', 'value']
+		const nested = ['defs', 'inner', 'nodes', 'result', 'value']
+		const leaf = ['defs', 'inner', 'defs', 'leaf']
+		const valid = target([...leaf, 'nodes', 'yes'], [outer, nested])
+		const invalid = [
+			target(['nodes', 'result'], [outer]),
+			target(leaf, [outer, ['nodes', 'result', 'value']]),
+			target(leaf, [outer, ['defs', 'inner', 'entry']]),
+			target(leaf, [outer, ['defs', 'inner', 'nodes', 'result', 'value', 'op', 'nested']]),
+			target(leaf, [outer, ['defs', 'inner', 'nodes', 'result', 'value', 'args', 'missing']]),
+			target(leaf, [outer, ['defs', 'inner', 'nodes', 'result', 'value', 'args', 'x']]),
+			target(leaf, [outer, ['defs', 'inner', 'nodes', 'result', 'value', 'args', 0]]),
+			target(leaf, [['defs', 'inner', 'nodes', 'result', 'value']]),
+		]
+		const report = analyze(validated, { kind: 'reachability', targets: [valid, ...invalid] })
+		expect(report.results.map(item => item.verdict))
+			.toEqual(['reachable', ...invalid.map(() => 'query-error')])
+		expect(report.results[0])
+			.toMatchObject({ witness: { inputs: { x: bool(true) }, terminal: { path: ['nodes', 'result'], invocationPath: [] } } })
+	})
+	it('accepts every predicate operator as an execution target, not its enclosing array or operands', () => {
+		const n = (value: string): Literal => ({ type: 'integer', value })
+		const numeric = input('n')
+		const predicates: Predicate[] = [
+			{ op: 'eq', args: [numeric, n('0')] },
+			{ op: 'neq', args: [numeric, n('1')] },
+			{ op: 'gt', args: [numeric, n('-1')] },
+			{ op: 'gte', args: [numeric, n('0')] },
+			{ op: 'lt', args: [numeric, n('1')] },
+			{ op: 'lte', args: [numeric, n('0')] },
+			{ op: 'in', args: [numeric, [n('0')]] },
+			{ op: 'all', args: [] },
+			{ op: 'any', args: [{ op: 'all', args: [] }] },
+			{ op: 'not', args: [{ op: 'any', args: [] }] },
+		]
+		const validated = handle(decision(bool(true), { inputs: { n: { type: 'integer' } }, constraints: predicates }))
+		const targets = predicates.map((_, index) => target(['constraints', index]))
+		expect(analyze(validated, { kind: 'reachability', targets }).results.map(item => item.verdict))
+			.toEqual(predicates.map(() => 'reachable'))
+		const invalid = [target(['constraints']), target(['constraints', 0, 'args']), target(['constraints', 0, 'args', 0]), target(['constraints', 0, 'op'])]
+		expect(analyze(validated, { kind: 'reachability', targets: invalid }).results.map(item => item.verdict))
+			.toEqual(invalid.map(() => 'query-error'))
+	})
+	it('preserves unknown counterfactual feasibility rather than reporting not-shadowed', () => {
+		const validated = handle(root)
+		const solve = vi.spyOn(solver, 'solve')
+		try {
+			solve.mockReturnValueOnce({ status: 'unsat' })
+				.mockReturnValue({ status: 'unknown', reason: 'budget' })
+			const report = analyze(validated, { kind: 'shadowing', targets: [branch(1)] })
+			expect(report)
+				.toMatchObject({ status: 'incomplete', results: [{ verdict: 'unknown', diagnostic: { code: 'ANALYSIS_INCOMPLETE', path: branch(1).path } }] })
+		}
+		finally {
+			solve.mockRestore()
+		}
+	})
+	it('distinguishes unproved assertion feasibility from unproved truth and rejects a false fault witness', () => {
+		const failing = decision(bool(true), { inputs: child.inputs, constraints: [xTrue] })
+		const validated = handle(decision(input('x'), {
+			inputs: child.inputs,
+			defs: { failing },
+			assertions: {
+				fault: { kind: 'forall', assert: eq(call('failing', { x: input('x') }), bool(true)) },
+				plain: { kind: 'forall', assert: xTrue },
+			},
+		}))
+		const fault = target(['assertions', 'fault'])
+		const plain = target(['assertions', 'plain'])
+		const solve = vi.spyOn(solver, 'solve')
+		try {
+			const sat = { status: 'sat', witness: [bool(true)] } as const
+			const unknown = { status: 'unknown', reason: 'budget' } as const
+			solve.mockReturnValueOnce(sat)
+				.mockReturnValue(unknown)
+			expect(analyze(validated, { kind: 'assertion', targets: [fault] }))
+				.toMatchObject({ status: 'incomplete', results: [{ verdict: 'unknown', vacuous: false }] })
+			solve.mockReset()
+			solve.mockReturnValueOnce(sat)
+				.mockReturnValue(unknown)
+			expect(analyze(validated, { kind: 'assertion', targets: [plain] }))
+				.toMatchObject({ status: 'incomplete', results: [{ verdict: 'unknown', vacuous: false }] })
+			solve.mockReset()
+			solve.mockReturnValue(sat)
+			expect(analyze(validated, { kind: 'assertion', targets: [fault] }))
+				.toMatchObject({ status: 'incomplete', results: [{ verdict: 'unknown', vacuous: false, diagnostic: { message: 'Assertion fault witness could not be replayed' } }] })
+		}
+		finally {
+			solve.mockRestore()
+		}
+	})
+})
