@@ -1,9 +1,10 @@
 import type { Definition, Literal } from './types'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { getStructure } from './definition'
 import { EvaluationBudget } from './finite-inputs'
 import { flattenSymbolic } from './flatten-symbolic'
 import { analyze, createDefinition, evaluate } from './index'
+import * as transformation from './transformation-common'
 
 const b = (value: boolean): Literal => ({ type: 'boolean', value })
 const n = (value: string): Literal => ({ type: 'number', value })
@@ -310,4 +311,58 @@ it('specializes independent calls in a record and in another call argument', () 
 		.toContainEqual([['nodes', 'out', 'value', 'record', 'second', 'args', 'value']])
 	expect(paths)
 		.toContainEqual([['nodes', 'out', 'value', 'record', 'second']])
+})
+
+describe('symbolic resource and error boundaries', () => {
+	it('accounts for provenance even when the specialized graph is tiny', () => {
+		const names = Array.from({ length: 20 }, (_, index) => `node${index}_${'a'.repeat(100)}`)
+		const nodes: Definition['nodes'] = Object.fromEntries(names.map((name, index) => [
+			name,
+			index === names.length - 1
+				? { kind: 'result', value: b(true) }
+				: { kind: 'branch', cases: [{ condition: { op: 'all', args: [] }, then: names[index + 1]! }], fallback: names.at(-1)! },
+		]))
+		const child: Definition = { inputs: {}, output: { type: 'boolean' }, entry: names[0]!, nodes }
+		const original = valid({
+			inputs: {},
+			output: child.output,
+			defs: { child },
+			entry: 'out',
+			nodes: { out: { kind: 'result', value: { op: 'call', decision: 'child', args: {} } } },
+		})
+		const structure = getStructure(original)!
+		const flat = flattenSymbolic(structure, original)
+		if (flat.status !== 'complete')
+			throw new Error(JSON.stringify(flat))
+		expect(Object.keys(flat.data.definition.nodes))
+			.toHaveLength(1)
+		expect(flat.provenance.sources)
+			.toHaveLength(21)
+		const cap = JSON.stringify(flat.data.definition).length + JSON.stringify(flat.provenance).length - 1
+		expect(flattenSymbolic(structure, original, undefined, cap))
+			.toMatchObject({ status: 'incomplete' })
+		expect(flattenSymbolic(structure, original, new EvaluationBudget(100)))
+			.toMatchObject({ status: 'incomplete' })
+	})
+	it('returns incomplete on exhausted proof resources but does not swallow invariant faults', () => {
+		const original = valid(graph)
+		const structure = getStructure(original)!
+		const proof = vi.spyOn(transformation, 'verifyTransformationCandidate')
+		try {
+			proof.mockImplementation(() => {
+				throw new RangeError('stack limit')
+			})
+			expect(flattenSymbolic(structure, original))
+				.toEqual({ status: 'incomplete', reason: 'stack limit' })
+			const fault = new Error('unexpected proof fault')
+			proof.mockImplementation(() => {
+				throw fault
+			})
+			expect(() => flattenSymbolic(structure, original))
+				.toThrow(fault)
+		}
+		finally {
+			proof.mockRestore()
+		}
+	})
 })

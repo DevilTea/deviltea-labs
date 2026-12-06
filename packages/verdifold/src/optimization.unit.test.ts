@@ -1,7 +1,9 @@
 import type { Definition, Literal, Node, Predicate, ValidatedDefinition } from './index'
 import fc from 'fast-check'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { EvaluationLimit } from './finite-inputs'
 import { analyze, createDefinition, evaluate, optimizeDefinition } from './index'
+import * as transformation from './transformation-common'
 
 const b = (value: boolean): Literal => ({ type: 'boolean', value })
 const n = (value: string): Literal => ({ type: 'number', value })
@@ -174,4 +176,50 @@ describe('constant-folding boundaries', () => {
 			}
 		}
 	})
+})
+
+it('does not fold membership with a literal subject and input-dependent choices', () => {
+	const membership: Predicate = { op: 'in', args: [b(true), [b(false), { input: 'x' }]] }
+	const original = valid({
+		inputs: { x: bool },
+		output: bool,
+		entry: 'start',
+		nodes: {
+			start: { kind: 'branch', cases: [{ condition: membership, then: 'yes' }], fallback: 'no' },
+			yes: { kind: 'result', value: b(true) },
+			no: { kind: 'result', value: b(false) },
+		},
+	})
+	const optimized = optimizeDefinition(original)
+	if (optimized.status !== 'complete')
+		throw new Error(JSON.stringify(optimized))
+	expect(optimized.data.definition.nodes.start)
+		.toEqual(original.definition.nodes.start)
+	for (const x of [true, false]) {
+		expect(evaluate(optimized.data, { x: b(x) }))
+			.toMatchObject({ success: true, output: b(x) })
+	}
+})
+
+it('handles resource exhaustion without masking unexpected invariant failures', () => {
+	const original = valid({ inputs: {}, output: bool, entry: 'end', nodes: { end: { kind: 'result', value: b(true) } } })
+	const proof = vi.spyOn(transformation, 'verifyTransformationCandidate')
+	try {
+		for (const error of [new EvaluationLimit('budget exhausted'), new RangeError('stack limit')]) {
+			proof.mockImplementation(() => {
+				throw error
+			})
+			expect(optimizeDefinition(original))
+				.toEqual({ status: 'incomplete', reason: error.message })
+		}
+		const fault = new Error('unexpected proof fault')
+		proof.mockImplementation(() => {
+			throw fault
+		})
+		expect(() => optimizeDefinition(original))
+			.toThrow(fault)
+	}
+	finally {
+		proof.mockRestore()
+	}
 })
