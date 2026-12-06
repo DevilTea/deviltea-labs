@@ -7,6 +7,44 @@ import { solveNumeric } from './numeric-theory'
 import { Budget, SolverLimit } from './solver-types'
 
 describe('numeric theory boundaries', () => {
+	it('agrees with an exhaustive bounded order oracle for mixed integer and dense variables', () => {
+		const membership = fc.constantFrom<NumericNode['membership']>('integer', 'noninteger', 'any')
+		const edge = fc.record({ from: fc.integer({ min: 0, max: 5 }), to: fc.integer({ min: 0, max: 5 }), strict: fc.boolean() })
+		const grid = Array.from({ length: 25 }, (_, index) => (index - 12) / 8)
+		const anchors = [-1.5, 0, 1.5]
+		fc.assert(fc.property(fc.tuple(membership, membership, membership), fc.array(edge, { maxLength: 12 }), (memberships, generated) => {
+			const nodes: NumericNode[] = [
+				...memberships.map(membership => ({ membership })),
+				...anchors.map(value => ({ membership: 'any' as const, constant: { type: 'number' as const, value: String(value) } })),
+			]
+			const edges = [...generated, ...memberships.flatMap((_, index) => [
+				{ from: 3, to: index, strict: false },
+				{ from: index, to: 5, strict: false },
+			])]
+			function matches(value: number, membership: NumericNode['membership']): boolean {
+				return membership === 'any' || Number.isInteger(value) === (membership === 'integer')
+			}
+			function accepts(values: number[]): boolean {
+				return edges.every(({ from, to, strict }) => strict ? values[from]! < values[to]! : values[from]! <= values[to]!)
+			}
+			const domains = memberships.map(membership => grid.filter(value => matches(value, membership)))
+			// Three variables need at most three interior grid points between adjacent anchors.
+			const oracle = domains[0]!.some(a => domains[1]!.some(b => domains[2]!.some(c => accepts([a, b, c, ...anchors]))))
+			const result = solveNumeric(nodes, edges, new Budget(10_000))
+			expect(result !== undefined)
+				.toBe(oracle)
+			if (result) {
+				const values = result.map(literal => Number(literal.value))
+				expect(values.slice(3))
+					.toEqual(anchors)
+				expect(values.slice(0, 3)
+					.every((value, index) => matches(value, memberships[index]!)))
+					.toBe(true)
+				expect(accepts(values))
+					.toBe(true)
+			}
+		}), { numRuns: 500, seed: 20261207 })
+	})
 	it('preserves fixed integer and decimal anchors with valid canonical witness representation', () => {
 		const nodes: NumericNode[] = [
 			{ constant: { type: 'number', value: '-10.2000' }, membership: 'noninteger' },
@@ -42,7 +80,7 @@ describe('numeric theory boundaries', () => {
 })
 describe('finite theory boundaries', () => {
 	it('checks domain intersections and inequalities against an independent exhaustive oracle', () => {
-		const values = ['a', 'b', 'c'] as const
+		const values: FiniteValue[] = ['a', 'b', 'c']
 		const domains = fc.array(fc.subarray([...values]), { minLength: 4, maxLength: 4 })
 		const edge = fc.record({ left: fc.integer({ min: 0, max: 3 }), right: fc.integer({ min: 0, max: 3 }), equal: fc.boolean() })
 		fc.assert(fc.property(domains, fc.array(edge, { maxLength: 10 }), (nodes, edges) => {

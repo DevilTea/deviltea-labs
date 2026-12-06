@@ -164,3 +164,24 @@ predicate demand paths, and exponential path enumeration work limits.
 All 170 package tests, typecheck, and scoped lint pass. A new full
 mutation run is necessary to measure the combined suite: the focused
 runs are not interchangeable with a full-source gate.
+
+### Third targeted follow-up
+
+The full workspace check at adc359f passed: 690 tests in 50 files,
+95.16% branch coverage, and existing packed-consumer checks.
+
+A regression test reproduced a TypeError for sparse JavaScript invocation
+paths. Dense own-index validation now rejects malformed paths and preserves
+results for the remaining queries in the batch (dec4068). This does not
+change the public path contract. Additional symbolic tests cover faults
+in branch predicates, nested calls and projected record fields, and
+literal narrowing. Direct theory tests cover canonical exact decimal
+anchors, integer/noninteger constraints, mixed finite values, and budget
+exhaustion. Two seeded differential properties each generate 500 cases:
+a four-variable finite-domain oracle and a bounded three-variable numeric
+order oracle over a complete representative grid for those constraints.
+All 182 package tests, package typecheck and scoped lint pass.
+
+The full-source mutation rerun begun at adc359f includes 170 tests and
+3,748 mutants; it predates the sparse-path fix and these additional tests.
+It cannot serve as the final quality gate.
