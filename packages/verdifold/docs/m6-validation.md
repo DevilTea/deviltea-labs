@@ -250,3 +250,16 @@ Commit 5096c97 adds 18 regression tests across six existing test files:
 Package typecheck, scoped ESLint and all 209 tests passed.
 The full-source rerun against 5096c97 instrumented 3,804 mutants and
 passed the 209-test initial run. Final mutation score is pending.
+
+The workspace and packed-consumer checks against 5096c97 both completed
+with exit code 0: 729 tests in 51 files, no type errors, and 95.69%
+workspace branch coverage. The exact tarball again passed Node 24.20.0
+and 22.22.1, TypeScript 6 positive/negative contracts and headless
+Chromium 153.0.8010.12. Browser bundle sizes remained unchanged
+(49,405 / 16,297 gzip full, 2,630 / 1,242 gzip schema-only).
+
+The 14 excluded runtime-error mutants in the 8f38bf7 report arise from
+malformed schema initialization or Ajv rejecting invalid schemas during
+test discovery. They are not ordinary surviving mutants; the reported
+score is Stryker's configured score, excluding these runtime errors.
+No changes to mutation configuration or score calculation were made.
