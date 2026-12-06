@@ -1,7 +1,7 @@
 import type { Assertion, Definition, Expression, Literal, Predicate, RuntimeValue, ScalarDomain } from './index'
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { analyze, createDefinition, evaluate } from './index'
+import { analyze, compareDefinitions, createDefinition, evaluate } from './index'
 
 interface Table {
 	conditions: { name: string, domain?: string[], member?: string }[]
@@ -66,7 +66,8 @@ describe('specDesk consumer baseline at 66cb012d', () => {
 			}]))
 			const fields = Object.fromEntries(names.map(name => [name, { type: 'boolean' } as const]))
 			const values: Record<string, Expression> = Object.fromEntries(names.map(name => [name, { op: 'call', decision: name, args }]))
-			const graph = validated({ inputs, output: { type: 'record', fields }, defs, entry: 'end', nodes: { end: { kind: 'result', value: { record: values } } } })
+			const definition: Definition = { inputs, output: { type: 'record', fields }, defs, entry: 'end', nodes: { end: { kind: 'result', value: { record: values } } } }
+			const graph = validated(definition)
 			expect(raw.length)
 				.toBe(filename === 'git-failure' ? 22 : 204)
 			for (const row of raw) {
@@ -74,7 +75,18 @@ describe('specDesk consumer baseline at 66cb012d', () => {
 				expect(evaluate(graph, row.inputs))
 					.toMatchObject({ success: true, output: expected })
 			}
-		})
+			const reordered = validated({ ...definition, inputs: Object.fromEntries(Object.entries(inputs)
+				.reverse()) })
+			expect(compareDefinitions(graph, reordered))
+				.toMatchObject({ status: 'equivalent', complete: true })
+			const edited = validated({ ...definition, nodes: { end: { kind: 'result', value: { record: { ...values, [names[0]!]: b(false) } } } } })
+			const report = compareDefinitions(graph, edited)
+			const changed = raw.some(row => row.hits[0])
+			expect(report)
+				.toMatchObject({ status: changed ? 'different' : 'equivalent', complete: true })
+			expect(report.results.map(item => item.verdict))
+				.toEqual(['absent', 'absent', changed ? 'present' : 'absent'])
+		}, 30000)
 		it(`${filename}: answers gap and pair-conflict/overlap queries with independently confirmed witnesses`, () => {
 			const { table, inputs, predicates, raw, infeasible } = load(filename)
 			const signatures = table.rules.map(rule => JSON.stringify(table.outputs.map(output => rule.then[output.name])))

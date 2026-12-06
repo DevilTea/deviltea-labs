@@ -1,5 +1,7 @@
 export type { AnalysisItem, AnalysisQuery, AnalysisReport, Evidence } from './analysis'
 export { analyze } from './analysis'
+export type { ComparisonCheck, ComparisonKind, ComparisonReport, ComparisonWitness } from './comparison'
+export { compareDefinitions } from './comparison'
 export type { CreateDefinitionResult, ValidatedDefinition } from './definition'
 export { createDefinition, evaluate, trace } from './definition'
 export type { AnalysisTarget, EvaluationResult, RecordValue, RuntimeInputs, RuntimeValue, TraceEvent, TraceResult } from './evaluation-types'
