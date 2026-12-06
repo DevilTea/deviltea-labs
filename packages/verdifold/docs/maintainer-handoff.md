@@ -62,6 +62,14 @@ particular: no flattening of composition-dependent assertions; no composition
 optimization without flattening; no equivalence across changed declared
 domains; no guarantee of conclusive analysis for every large input space.
 
+Symbolic flattening may return `incomplete` even for small numeric graphs
+when equivalence is beyond the bounded solver. Reproduced cases include four
+prioritized numeric branches (distinct integer/decimal representations, root
+constraint and assertion) and nested record-field calls used in a numeric
+membership predicate. The corresponding three-branch numeric case and finite
+enum membership case complete. Do not treat this limitation as evidence of
+inequivalence, or bypass candidate proof admission to return a graph.
+
 ## Reproduce verification
 
 From the repository root:

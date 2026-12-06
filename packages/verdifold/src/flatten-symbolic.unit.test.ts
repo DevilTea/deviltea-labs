@@ -161,3 +161,153 @@ describe('symbolic specialization boundaries', () => {
 			.toMatchObject({ verdict: 'satisfied', vacuous: false })
 	})
 })
+
+describe('symbolic occurrence and expression specialization', () => {
+	it('preserves nested field and membership call occurrences per generated node', () => {
+		const domain = { type: 'enum', values: ['a', 'b', 'c', 'none'] } as const
+		const e = (value: string): Literal => ({ type: 'enum', value })
+		const record = { type: 'record', fields: { value: domain } } as const
+		const leaf: Definition = {
+			inputs: { x: domain },
+			output: record,
+			entry: 'out',
+			nodes: { out: { kind: 'result', value: { record: { value: { input: 'x' } } } } },
+		}
+		const wrap: Definition = {
+			inputs: { x: domain },
+			output: domain,
+			defs: { leaf },
+			entry: 'out',
+			nodes: { out: { kind: 'result', value: { field: 'value', of: { op: 'call', decision: 'leaf', args: { x: { input: 'x' } } } } } },
+		}
+		const call = { op: 'call', decision: 'wrap', args: { x: { input: 'x' } } } as const
+		const source: Definition = {
+			inputs: { x: domain },
+			output: domain,
+			defs: { wrap },
+			entry: 'test',
+			nodes: {
+				test: { kind: 'branch', cases: [{ condition: { op: 'not', args: [{ op: 'not', args: [{ op: 'in', args: [call, [e('a'), e('b')]] }] }] }, then: 'yes' }], fallback: 'no' },
+				yes: { kind: 'result', value: call },
+				no: { kind: 'result', value: e('none') },
+			},
+		}
+		const original = valid(source)
+		const flat = flattenSymbolic(getStructure(original)!, original)
+		if (flat.status !== 'complete')
+			throw new Error(JSON.stringify(flat))
+		const root = flat.data.definition.nodes[flat.data.definition.entry]!
+		if (root.kind !== 'branch')
+			throw new Error('Expected branch')
+		const origins = (name: string) => flat.provenance.nodes[name]!.map(id => flat.provenance.sources[id])
+		const occurrence = (name: string, callPath: readonly (string | number)[]) => [
+			{ path: ['nodes', name], invocationPath: [] },
+			{ path: ['defs', 'wrap', 'nodes', 'out'], invocationPath: [callPath] },
+			{ path: ['defs', 'wrap', 'defs', 'leaf', 'nodes', 'out'], invocationPath: [callPath, ['defs', 'wrap', 'nodes', 'out', 'value', 'of']] },
+		]
+		expect(origins(flat.data.definition.entry))
+			.toEqual(occurrence('test', ['nodes', 'test', 'cases', 0, 'condition', 'args', 0, 'args', 0, 'args', 0]))
+		expect(origins(root.cases[0]!.then))
+			.toEqual(occurrence('yes', ['nodes', 'yes', 'value']))
+		expect(origins(root.fallback))
+			.toEqual([{ path: ['nodes', 'no'], invocationPath: [] }])
+		expect(flat.provenance.sources)
+			.toHaveLength(7)
+		for (const [x, output] of [[e('none'), e('none')], [e('a'), e('a')], [e('b'), e('b')], [e('c'), e('none')]] as const) {
+			for (const data of [original, flat.data]) {
+				expect(evaluate(data, { x }))
+					.toMatchObject({ success: true, output })
+			}
+		}
+	})
+	it('eliminates constant false and contradictory child alternatives without changing exact results', () => {
+		const domain = { type: 'integer' } as const
+		const eq = { op: 'eq', args: [{ input: 'x' }, i('1')] } as const
+		const childGraph: Definition = {
+			inputs: { x: domain },
+			output: domain,
+			entry: 'choose',
+			nodes: {
+				choose: { kind: 'branch', cases: [
+					{ condition: { op: 'all', args: [eq, { op: 'not', args: [eq] }] }, then: 'dead' },
+					{ condition: { op: 'eq', args: [i('1'), i('2')] }, then: 'dead' },
+					{ condition: { op: 'any', args: [{ op: 'all', args: [] }, eq] }, then: 'yes' },
+				], fallback: 'dead' },
+				dead: { kind: 'result', value: i('99') },
+				yes: { kind: 'result', value: { input: 'x' } },
+			},
+		}
+		const original = valid({
+			inputs: childGraph.inputs,
+			output: domain,
+			defs: { childGraph },
+			entry: 'out',
+			nodes: { out: { kind: 'result', value: { op: 'call', decision: 'childGraph', args: { x: { input: 'x' } } } } },
+		})
+		const flat = flattenSymbolic(getStructure(original)!, original)
+		if (flat.status !== 'complete')
+			throw new Error(JSON.stringify(flat))
+		expect(Object.values(flat.data.definition.nodes))
+			.toEqual([{ kind: 'result', value: { input: 'x' } }])
+		expect(flat.provenance.sources)
+			.toEqual([
+				{ path: ['nodes', 'out'], invocationPath: [] },
+				{ path: ['defs', 'childGraph', 'nodes', 'choose'], invocationPath: [['nodes', 'out', 'value']] },
+				{ path: ['defs', 'childGraph', 'nodes', 'yes'], invocationPath: [['nodes', 'out', 'value']] },
+			])
+		for (const x of [i('-1'), i('1'), n('2.00')]) {
+			expect(evaluate(flat.data, { x }))
+				.toMatchObject({ success: true, output: x })
+		}
+	})
+})
+
+it('specializes independent calls in a record and in another call argument', () => {
+	const domain = { type: 'boolean' } as const
+	const picker: Definition = {
+		inputs: { flag: domain },
+		output: { type: 'number' },
+		entry: 'choose',
+		nodes: {
+			choose: { kind: 'branch', cases: [{ condition: { op: 'eq', args: [{ input: 'flag' }, b(true)] }, then: 'yes' }], fallback: 'no' },
+			yes: { kind: 'result', value: n('1.00') },
+			no: { kind: 'result', value: i('1') },
+		},
+	}
+	const echo: Definition = {
+		inputs: { value: { type: 'number' } },
+		output: { type: 'number' },
+		entry: 'ret',
+		nodes: { ret: { kind: 'result', value: { input: 'value' } } },
+	}
+	const left = { op: 'call', decision: 'picker', args: { flag: { input: 'left' } } } as const
+	const right = { op: 'call', decision: 'picker', args: { flag: { input: 'right' } } } as const
+	const source: Definition = {
+		inputs: { left: domain, right: domain },
+		output: { type: 'record', fields: { first: { type: 'number' }, second: { type: 'number' } } },
+		defs: { picker, echo },
+		entry: 'out',
+		nodes: { out: { kind: 'result', value: { record: { first: left, second: { op: 'call', decision: 'echo', args: { value: right } } } } } },
+	}
+	const original = valid(source)
+	const flat = flattenSymbolic(getStructure(original)!, original)
+	if (flat.status !== 'complete')
+		throw new Error(JSON.stringify(flat))
+	for (const l of [false, true]) {
+		for (const r of [false, true]) {
+			const inputs = { left: b(l), right: b(r) }
+			const output = { type: 'record', fields: { first: l ? n('1.00') : i('1'), second: r ? n('1.00') : i('1') } }
+			for (const data of [original, flat.data]) {
+				expect(evaluate(data, inputs))
+					.toMatchObject({ success: true, output })
+			}
+		}
+	}
+	const paths = flat.provenance.sources.map(s => s.invocationPath)
+	expect(paths)
+		.toContainEqual([['nodes', 'out', 'value', 'record', 'first']])
+	expect(paths)
+		.toContainEqual([['nodes', 'out', 'value', 'record', 'second', 'args', 'value']])
+	expect(paths)
+		.toContainEqual([['nodes', 'out', 'value', 'record', 'second']])
+})
