@@ -36,6 +36,9 @@ switch (id) {
 	case 'merifold':
 		run(process.execPath, ['scripts/test-fsm-package.mjs'], workspaceRoot, { MERIFOLD_SMOKE_TARBALL: tarball })
 		break
+	case 'verdifold':
+		run(process.execPath, ['tests/package-smoke.mjs'], directory, { VERDIFOLD_SMOKE_TARBALL: tarball })
+		break
 	case 'spec-tool':
 		run(process.execPath, ['test/package-smoke.mjs'], directory, { SPEC_SMOKE_TARBALL: tarball })
 		break

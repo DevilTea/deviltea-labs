@@ -31,6 +31,19 @@ describe('release package policy', () => {
 	})
 })
 
+describe('verdifold releases', () => {
+	it('registers the package for packed CI and keeps the first npm version untagged', () => {
+		expect(packageIds)
+			.toContain('verdifold')
+		expect(packageEntry('verdifold'))
+			.toEqual({ directory: 'packages/verdifold', name: '@deviltea/verdifold' })
+		expect(() => assertReleaseTagAllowed('verdifold', '0.1.0'))
+			.toThrow('verdifold@0.1.0 is the manual, untagged bootstrap release')
+		expect(() => assertReleaseTagAllowed('verdifold', '0.1.1'))
+			.not.toThrow()
+	})
+})
+
 describe('merifold releases', () => {
 	it('keeps the registration placeholder untagged', () => {
 		expect(() => assertReleaseTagAllowed('merifold', '0.0.1'))

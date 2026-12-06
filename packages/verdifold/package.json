@@ -1,8 +1,10 @@
 {
 	"name": "@deviltea/verdifold",
 	"type": "module",
-	"version": "0.0.0",
-	"private": true,
+	"publishConfig": {
+		"access": "public"
+	},
+	"version": "0.1.0",
 	"description": "Composable, verifiable decision graphs.",
 	"license": "MIT",
 	"repository": {

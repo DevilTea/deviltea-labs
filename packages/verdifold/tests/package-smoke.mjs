@@ -3,7 +3,7 @@ import { Buffer } from 'node:buffer'
 import { execFileSync } from 'node:child_process'
 import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import process from 'node:process'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { gzipSync } from 'node:zlib'
@@ -26,18 +26,23 @@ function bundleSize(directory) {
 		.join('\n')
 	return { code, bytes: Buffer.byteLength(code), gzip: gzipSync(code).length }
 }
+function pack() {
+	run('pnpm', ['pack', '--pack-destination', temporary])
+	const tarballs = readdirSync(temporary)
+		.filter(file => file.endsWith('.tgz'))
+	assert.equal(tarballs.length, 1)
+	return join(temporary, tarballs[0])
+}
 async function main() {
 	try {
-		run('pnpm', ['pack', '--pack-destination', temporary])
-		const tarballs = readdirSync(temporary)
-			.filter(file => file.endsWith('.tgz'))
-		assert.equal(tarballs.length, 1)
-		const tarball = join(temporary, tarballs[0])
+		const provided = process.env.VERDIFOLD_SMOKE_TARBALL
+		const tarball = provided ? resolve(provided) : pack()
 		const installed = join(consumer, 'node_modules/@deviltea/verdifold')
 		mkdirSync(installed, { recursive: true })
 		run('tar', ['-xzf', tarball, '-C', installed, '--strip-components=1'])
 		const manifest = JSON.parse(readFileSync(join(installed, 'package.json'), 'utf8'))
 		assert.equal(manifest.name, '@deviltea/verdifold')
+		assert.equal(readFileSync(join(installed, 'LICENSE'), 'utf8'), readFileSync(join(directory, '../../LICENSE'), 'utf8'))
 		assert.equal(manifest.sideEffects, false)
 		assert.deepEqual(Object.keys(manifest.exports), ['.'])
 		assert.equal(Object.keys(manifest.dependencies ?? {}).length, 0)

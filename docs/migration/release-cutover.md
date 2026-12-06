@@ -1,8 +1,7 @@
 # Release cutover
 
 The workspace uses independent package versioning, with a centralized release flow. Established packages publish only in GitHub Actions through npm Trusted
-Publishing (OIDC); the one-time `@deviltea/spec-tool@0.0.1` bootstrap exception
-is documented below. No npm credentials or long-lived npm token are stored in
+Publishing (OIDC); one-time registry bootstrap procedures are documented below. No npm credentials or long-lived npm token are stored in
 this repository.
 
 Version bumps are driven locally by `pnpm release`, because GitHub Actions
@@ -16,9 +15,7 @@ push.
 ## Trusted Publishing
 
 Trusted Publisher configuration uses owner `DevilTea`, repository
-`deviltea-labs`, workflow `publish.yml`, and no GitHub environment. The table
-also lists `@deviltea/spec-tool`, whose Trusted Publisher is configured only
-after its bootstrap `0.0.1` publish:
+`deviltea-labs`, workflow `publish.yml`, and no GitHub environment. Configure the Spec Tool and Verdifold Trusted Publishers after their initial registry publishes:
 
 | npm package | Release identifier | Tag example |
 | --- | --- | --- |
@@ -28,6 +25,7 @@ after its bootstrap `0.0.1` publish:
 | `vue-temp-var` | `vue-temp-var` | `vue-temp-var@2.0.2` |
 | `@deviltea/merifold` | `merifold` | `merifold@<version>` (after bootstrap) |
 | `@deviltea/spec-tool` | `spec-tool` | `spec-tool@0.0.2` (first normal tagged release) |
+| `@deviltea/verdifold` | `verdifold` | `verdifold@0.1.1` (after bootstrap) |
 
 `@deviltea/widget-core` and `@deviltea/widget-vue` moved to [`DevilTea/widget`](https://github.com/DevilTea/widget) and are no longer released from this repository.
 
@@ -76,17 +74,40 @@ authorized first-publish procedure, verify the installed registry artifact
 Do not deprecate either legacy package until the new registry artifact passes
 verification. Do not create a tag for a version already manually published.
 
+## First `@deviltea/verdifold` publish
+
+After the feature PR merges and CI passes for the exact main commit, an
+authorized npm maintainer can bootstrap `@deviltea/verdifold@0.1.0` from a
+clean, up-to-date main checkout:
+
+```bash
+node scripts/release-ci.ts verify-main "$(git rev-parse HEAD)"
+pnpm --filter @deviltea/verdifold build
+destination="$(mktemp -d)"
+pnpm --dir packages/verdifold pack --pack-destination "$destination"
+tarball="$destination/deviltea-verdifold-0.1.0.tgz"
+node scripts/verify-release-tarball.mjs verdifold "$tarball"
+npm publish "$tarball" --access public
+npm view @deviltea/verdifold@0.1.0 version dist.integrity
+```
+
+Use interactive npm authentication and complete the registry's 2FA prompt
+if required. Publish the verified tarball, then install the registry version
+in a fresh consumer and configure the `publish.yml` Trusted Publisher.
+Keep this manual bootstrap untagged. The next version can use the normal
+release PR and tag workflow.
+
 ## Release CI policy
 
 A release-only change is a forward stable version bump in exactly one known package manifest. The classifier compares the actual Git trees and accepts only the version field replacement (including unchanged file mode, lockfile, dependencies and all other bytes). Prereleases, formatting changes, and any other edits take the full CI path on PRs. The base must have a successful CI workflow run for its exact SHA on a push to main. Missing, failed or unavailable evidence takes the full CI path; the branch name is not evidence. The same rule applies to PR merge trees and main pushes. Ordinary PRs and manual CI dispatch retain the complete Linux validation plan. A successful classification emits one explicit mode: `full`, `version-only`, or `verified-merge`.
 
 On PRs from this repository targeting main, the classifier records the actual synthetic merge checkout, Git tree, PR head, run ID and run attempt in a GitHub Actions artifact. On a single main merge/squash push, CI may reuse the latest matching PR run only when the GitHub API identifies the merged PR for the exact main commit, the evidence belongs to that run and attempt, the tested Git tree equals the main tree, and the entire source workflow succeeds. This includes all automatic validation jobs but not separate optional workflows. If that PR run is still executing, the classifier waits for the same attempt for up to five minutes instead of starting duplicate suites. Missing/expired evidence, changed attempts, unmatched trees, forks, multi-commit pushes, failed CI or timeouts fall back to full Linux CI. This wait occupies a lightweight Linux runner; to avoid even that cost, merge only after PR CI finishes. The required `CI Gate` always evaluates the classifier and all validation job results. In full mode every validation job must succeed; in a verified reuse mode all three validation jobs must be skipped, and the event must be eligible for that mode. A failed classifier, unexpected skip, failure, cancellation, or unknown mode cannot pass the gate. The single required check is `CI Gate`; all other branch protections remain in force.
 
-Node 24 runs `pnpm check`: workspace build (including Docs), lint, package/Docs/root-script typechecks, unit tests with coverage, exact packed-consumer checks for all six publishable packages, Spec Tool compiled integration tests, and both baseline and latest supported ESLint/TypeScript consumer contracts. Each package is built and packed once in this job; the already-verified Spec Tool tarball is uploaded. Node 22 runs `pnpm check:runtime`: publishable-package builds, runtime unit tests without coverage/typecheck reporting, baseline packed-consumer contracts and Spec Tool compiled integration tests. Required typechecks internal to a package build are still performed. A separate Node 22 job installs and exercises the exact Spec Tool tarball produced by Node 24. The ordinary CI gate verifies all three jobs.
+Node 24 runs `pnpm check`: workspace build (including Docs), lint, package/Docs/root-script typechecks, unit tests with coverage, exact packed-consumer checks for all registered publishable packages, Spec Tool compiled integration tests, and both baseline and latest supported ESLint/TypeScript consumer contracts. Each package is built and packed once in this job; the already-verified Spec Tool tarball is uploaded. Node 22 runs `pnpm check:runtime`: publishable-package builds, runtime unit tests without coverage/typecheck reporting, baseline packed-consumer contracts and Spec Tool compiled integration tests. Required typechecks internal to a package build are still performed. A separate Node 22 job installs and exercises the exact Spec Tool tarball produced by Node 24. The ordinary CI gate verifies all three jobs.
 
 A successful fast-path main run may serve as evidence for a subsequent version-only change because it validated the preceding main CI. The release tag command and publish workflow independently require successful CI evidence for the exact main commit. Missing evidence blocks publishing; it does not trigger a duplicate workspace test run.
 
-Publish builds only the target package (JSON-only packages need no build), packs once, checks the exact tarball manifest and exports, runs Publint on that tarball, and executes the target package packed consumer contract against the same bytes. Spec Tool, Merifold, ESLint config and tsconfig reuse their existing consumer contracts; the two Vue utilities install the packed artifact with their peers and check the public runtime entry. The verified tarball is then published through OIDC.
+Publish builds only the target package (JSON-only packages need no build), packs once, checks the exact tarball manifest and exports, runs Publint on that tarball, and executes the target package packed consumer contract against the same bytes. Spec Tool, Merifold, Verdifold, ESLint config and tsconfig reuse their existing consumer contracts; the two Vue utilities install the packed artifact with their peers and check the public runtime entry. The verified tarball is then published through OIDC.
 
 ## Optional mutation testing
 
