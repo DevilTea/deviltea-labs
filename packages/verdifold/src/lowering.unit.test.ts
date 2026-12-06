@@ -174,3 +174,84 @@ describe('symbolic lowering contracts', () => {
 		}
 	})
 })
+
+describe('symbolic fault and demand propagation', () => {
+	it('does not mistake a faulting selected branch predicate for its false fallback', () => {
+		const fail = decision(b(true), { constraints: [{ op: 'any', args: [] }] })
+		const condition: Predicate = { op: 'any', args: [eq(input('x'), b(true)), eq({ op: 'call', decision: 'fail', args: {} }, b(true))] }
+		const structure = resolved(decision(b(true), {
+			inputs: { x: { type: 'boolean' } },
+			defs: { fail },
+			entry: 'start',
+			nodes: {
+				start: { kind: 'branch', cases: [{ condition, then: 'yes' }], fallback: 'fallback' },
+				yes: { kind: 'result', value: b(true) },
+				fallback: { kind: 'result', value: b(false) },
+			},
+		}))
+		const lowered = lowerDefinition(structure, undefined, { observe: true })
+		for (const x of [true, false]) {
+			const inputs = { x: b(x) }
+			expect(satisfiable(lowered, inputs, lowered.body.defined))
+				.toBe(x)
+			expect(satisfiable(lowered, inputs, not(lowered.body.defined)))
+				.toBe(!x)
+			expect(satisfiable(lowered, inputs, lowered.reach.get(targetKey({ path: ['nodes', 'start', 'fallback'], invocationPath: [] })) ?? false))
+				.toBe(false)
+			expect(evaluateInternal(structure, inputs).success)
+				.toBe(x)
+		}
+	})
+	it('preserves nested call demand identity inside constraints, arguments, predicates and field projection', () => {
+		const identity = decision(input('x'), { inputs: { x: { type: 'boolean' } } })
+		const asCall = (x: Expression): Expression => ({ op: 'call', decision: 'identity', args: { x } })
+		const makeRecord = decision({ record: { x: input('x') } }, {
+			inputs: { x: { type: 'boolean' } },
+			output: { type: 'record', fields: { x: { type: 'boolean' } } },
+		})
+		const structure = resolved(decision({ field: 'x', of: { op: 'call', decision: 'makeRecord', args: { x: asCall(input('x')) } } }, {
+			inputs: { x: { type: 'boolean' } },
+			defs: { identity, makeRecord },
+			constraints: [{ op: 'all', args: [
+				{ op: 'not', args: [eq(asCall(b(false)), b(true))] },
+				{ op: 'in', args: [asCall(input('x')), [asCall(b(true)), asCall(b(false))]] },
+			] }],
+		}))
+		const lowered = lowerDefinition(structure, undefined, { observe: true })
+		for (const x of [true, false]) {
+			const inputs = { x: b(x) }
+			const replay = traceInternal(structure, inputs)
+			expect(replay.result.success)
+				.toBe(true)
+			const paths = [
+				['constraints', 0, 'args', 0, 'args', 0, 'args', 0],
+				['constraints', 0, 'args', 1, 'args', 0],
+				['constraints', 0, 'args', 1, 'args', 1, 0],
+				['constraints', 0, 'args', 1, 'args', 1, 1],
+				['nodes', 'end', 'value', 'of', 'args', 'x'],
+			]
+			for (const path of paths) {
+				const target = { path: ['defs', 'identity'], invocationPath: [path] }
+				const actual = replay.events.some(event => event.kind === 'invocation-start' && targetKey(event) === targetKey(target))
+				expect(satisfiable(lowered, inputs, lowered.reach.get(targetKey(target)) ?? false))
+					.toBe(actual)
+			}
+			const target = { path: ['defs', 'makeRecord'], invocationPath: [['nodes', 'end', 'value', 'of']] }
+			expect(satisfiable(lowered, inputs, lowered.reach.get(targetKey(target)) ?? false))
+				.toBe(true)
+		}
+	})
+	it('does not discard a literal narrowing failure or globally constrain invalid call output', () => {
+		const narrow = decision(b(true), { inputs: { x: { type: 'integer' } } })
+		const structure = resolved(decision({ op: 'call', decision: 'narrow', args: { x: n('0.5') } }, { defs: { narrow } }))
+		const lowered = lowerDefinition(structure)
+		expect(satisfiable(lowered, {}, lowered.contract.yes))
+			.toBe(true)
+		expect(satisfiable(lowered, {}, lowered.body.defined))
+			.toBe(false)
+		expect(satisfiable(lowered, {}, not(lowered.body.defined)))
+			.toBe(true)
+		expect(evaluateInternal(structure, {}).success)
+			.toBe(false)
+	})
+})
