@@ -2,7 +2,7 @@
 
 Composable, verifiable decision graphs.
 
-**R0.5 development preview.** The R0 wire schema is accepted. Structural inspection does not grant a validated runtime handle. Synchronous semantic verification is required before public evaluation and trace. Graph projection, path enumeration, reachability, shadowing and assertions are available, along with behavioral comparison.
+**R0.5 development preview.** The R0 wire schema is accepted. Structural inspection does not grant a validated runtime handle. Synchronous semantic verification is required before public evaluation and trace. Graph projection, path enumeration, reachability, shadowing and assertions are available, along with behavioral comparison and verified transformations.
 
 See [R0 baseline](https://github.com/DevilTea/deviltea-labs/blob/main/packages/verdifold/docs/r0-spec.md), [R0 wire format](https://github.com/DevilTea/deviltea-labs/blob/main/packages/verdifold/docs/wire-format.md), [M2 structural inspection](https://github.com/DevilTea/deviltea-labs/blob/main/packages/verdifold/docs/m2-inspection.md), [M3 evaluation](https://github.com/DevilTea/deviltea-labs/blob/main/packages/verdifold/docs/m3-evaluation.md), [M4 verification](https://github.com/DevilTea/deviltea-labs/blob/main/packages/verdifold/docs/m4-verification.md), and [M5 analysis](https://github.com/DevilTea/deviltea-labs/blob/main/packages/verdifold/docs/m5-analysis.md).
 
@@ -148,3 +148,7 @@ domains. The report distinguishes removed legal inputs, added legal inputs and
 changed outputs. A difference may be known even when another obligation is
 inconclusive. Only an equivalent report proves all three absence obligations.
 See [M8 comparison](docs/m8-comparison.md) for the contract and proof boundaries.
+
+## Integration
+
+See the [SpecDesk integration guide](https://github.com/DevilTea/deviltea-labs/blob/main/packages/verdifold/docs/specdesk-integration.md) for modeling draft rules, detecting overlaps, handling incomplete verification, and preserving authored identities.

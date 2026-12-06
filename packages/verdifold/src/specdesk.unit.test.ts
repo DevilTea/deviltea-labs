@@ -1,9 +1,7 @@
 import type { Assertion, Definition, Expression, Literal, Predicate, RuntimeValue, ScalarDomain } from './index'
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { getStructure } from './definition'
-import { flattenFinite } from './flatten-finite'
-import { analyze, compareDefinitions, createDefinition, evaluate } from './index'
+import { analyze, compareDefinitions, createDefinition, evaluate, flattenDefinition, optimizeDefinition } from './index'
 
 interface Table {
 	conditions: { name: string, domain?: string[], member?: string }[]
@@ -77,12 +75,27 @@ describe('specDesk consumer baseline at 66cb012d', () => {
 				expect(evaluate(graph, row.inputs))
 					.toMatchObject({ success: true, output: expected })
 			}
-			const flat = flattenFinite(getStructure(graph)!, graph)
+			const flat = flattenDefinition(graph)
 			if (flat.status !== 'complete')
 				throw new Error(JSON.stringify(flat))
 			for (const row of raw) {
 				const expected = evaluate(graph, row.inputs)
 				const actual = evaluate(flat.data, row.inputs)
+				expect(actual.success)
+					.toBe(true)
+				if (expected.success && actual.success) {
+					expect(actual.output)
+						.toEqual(expected.output)
+				}
+			}
+			const optimized = optimizeDefinition(flat.data)
+			if (optimized.status !== 'complete')
+				throw new Error(JSON.stringify(optimized))
+			expect(optimized.stats.afterNodes)
+				.toBeLessThanOrEqual(optimized.stats.beforeNodes)
+			for (const row of raw) {
+				const expected = evaluate(graph, row.inputs)
+				const actual = evaluate(optimized.data, row.inputs)
 				expect(actual.success)
 					.toBe(true)
 				if (expected.success && actual.success) {
