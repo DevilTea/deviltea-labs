@@ -185,3 +185,10 @@ All 182 package tests, package typecheck and scoped lint pass.
 The full-source mutation rerun begun at adc359f includes 170 tests and
 3,748 mutants; it predates the sparse-path fix and these additional tests.
 It cannot serve as the final quality gate.
+
+The workspace and packed-consumer checks at 95bf458 both completed with
+exit code 0: 702 tests in 51 files, 95.17% workspace branch coverage,
+Node 24.20.0 and 22.22.1, TypeScript 6 positive and negative contracts,
+and headless Chromium 153.0.8010.12. The bundled full API consumer is
+49,138 bytes / 16,210 bytes gzip; the schema-only result remains
+2,630 bytes / 1,242 bytes gzip.
