@@ -25,7 +25,7 @@ Trusted Publisher configuration uses owner `DevilTea`, repository
 | `vue-temp-var` | `vue-temp-var` | `vue-temp-var@2.0.2` |
 | `@deviltea/merifold` | `merifold` | `merifold@<version>` (after bootstrap) |
 | `@deviltea/spec-tool` | `spec-tool` | `spec-tool@0.0.2` (first normal tagged release) |
-| `@deviltea/verdifold` | `verdifold` | `verdifold@0.1.1` (after bootstrap) |
+| `@deviltea/verdifold` | `verdifold` | `verdifold@0.1.0` (first functional release) |
 
 `@deviltea/widget-core` and `@deviltea/widget-vue` moved to [`DevilTea/widget`](https://github.com/DevilTea/widget) and are no longer released from this repository.
 
@@ -74,28 +74,21 @@ authorized first-publish procedure, verify the installed registry artifact
 Do not deprecate either legacy package until the new registry artifact passes
 verification. Do not create a tag for a version already manually published.
 
-## First `@deviltea/verdifold` publish
+## Verdifold registration placeholder
 
-After the feature PR merges and CI passes for the exact main commit, an
-authorized npm maintainer can bootstrap `@deviltea/verdifold@0.1.0` from a
-clean, up-to-date main checkout:
+The manual `@deviltea/verdifold@0.0.0` release registers the npm package name
+for Trusted Publishing. It contains only a minimal package manifest, MIT
+license and README identifying the package as a non-functional placeholder.
+Pack it from an isolated temporary directory outside the workspace, inspect
+the exact tarball, and publish it with public access using interactive npm
+authentication. Do not change the workspace package version or tag the
+placeholder. Verify the registry version and configure the Trusted Publisher
+with the settings above.
 
-```bash
-node scripts/release-ci.ts verify-main "$(git rev-parse HEAD)"
-pnpm --filter @deviltea/verdifold build
-destination="$(mktemp -d)"
-pnpm --dir packages/verdifold pack --pack-destination "$destination"
-tarball="$destination/deviltea-verdifold-0.1.0.tgz"
-node scripts/verify-release-tarball.mjs verdifold "$tarball"
-npm publish "$tarball" --access public
-npm view @deviltea/verdifold@0.1.0 version dist.integrity
-```
-
-Use interactive npm authentication and complete the registry's 2FA prompt
-if required. Publish the verified tarball, then install the registry version
-in a fresh consumer and configure the `publish.yml` Trusted Publisher.
-Keep this manual bootstrap untagged. The next version can use the normal
-release PR and tag workflow.
+The functional Verdifold package remains at `0.1.0` in the workspace.
+Complete R0.5 before authorizing the first functional release via the
+normal tag workflow and successful main CI. The registration placeholder
+does not authorize a functional release.
 
 ## Release CI policy
 
