@@ -8,7 +8,7 @@ import { classifyVersionChange, findVerifiedMainRun, isForwardStableVersion, lat
 import { workspaceRoot } from './release-package'
 
 const directories: string[] = []
-const manifest = (version: string) => `{\n\t"name": "@deviltea/merifold",\n\t"version": "${version}",\n\t"type": "module"\n}\n`
+const manifest = (version: string) => `{\n\t"name": "@deviltea/vue-router-middleware",\n\t"version": "${version}",\n\t"type": "module"\n}\n`
 
 function repo() {
 	const cwd = mkdtempSync(join(tmpdir(), 'release-ci-'))
@@ -19,8 +19,8 @@ function repo() {
 	git('config', 'user.name', 'Release Test')
 	git('config', 'user.email', 'test@example.test')
 	git('config', 'core.filemode', 'true')
-	const path = join(cwd, 'packages/merifold/package.json')
-	mkdirSync(join(cwd, 'packages/merifold'), { recursive: true })
+	const path = join(cwd, 'packages/vue-router-middleware/package.json')
+	mkdirSync(join(cwd, 'packages/vue-router-middleware'), { recursive: true })
 	writeFileSync(path, manifest('0.0.5'))
 	writeFileSync(join(cwd, 'pnpm-lock.yaml'), 'baseline\n')
 	const commit = () => {
@@ -42,7 +42,7 @@ describe('release change classification', () => {
 		const r = repo()
 		writeFileSync(r.path, manifest('0.1.0'))
 		expect(classifyVersionChange(r.base, r.commit(), r.cwd))
-			.toEqual({ id: 'merifold', before: '0.0.5', after: '0.1.0' })
+			.toEqual({ id: 'vue-router-middleware', before: '0.0.5', after: '0.1.0' })
 	})
 
 	it.each(['dependency', 'formatting', 'mode', 'lockfile', 'unknown', 'duplicate', 'source', 'downgrade', 'prerelease'])('requires full CI for %s changes', (kind) => {
@@ -65,14 +65,14 @@ describe('release change classification', () => {
 				break
 			case 'unknown':
 				writeFileSync(r.path, manifest('0.1.0')
-					.replace('@deviltea/merifold', '@deviltea/other'))
+					.replace('@deviltea/vue-router-middleware', '@deviltea/other'))
 				break
 			case 'duplicate':
 				writeFileSync(r.path, manifest('0.1.0')
 					.replace('"version": "0.1.0",', '"version": "0.0.5",\n\t"version": "0.1.0",'))
 				break
 			case 'source':
-				writeFileSync(join(r.cwd, 'packages/merifold/index.ts'), 'export const changed = true\n')
+				writeFileSync(join(r.cwd, 'packages/vue-router-middleware/index.ts'), 'export const changed = true\n')
 				break
 		}
 		expect(classifyVersionChange(r.base, r.commit(), r.cwd))

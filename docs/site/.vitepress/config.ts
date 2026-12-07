@@ -17,7 +17,6 @@ export default defineConfig({
 						{ text: '@deviltea/tsconfig', link: '/packages/tsconfig' },
 						{ text: '@deviltea/vue-router-middleware', link: '/packages/vue-router-middleware' },
 						{ text: 'vue-temp-var', link: '/packages/vue-temp-var' },
-						{ text: '@deviltea/merifold', link: '/packages/merifold' },
 						{ text: '@deviltea/spec-tool', link: '/packages/spec-tool' },
 					],
 				},

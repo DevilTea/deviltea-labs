@@ -14,14 +14,6 @@ const packages = {
 		directory: 'packages/eslint-config',
 		name: '@deviltea/eslint-config',
 	},
-	'merifold': {
-		directory: 'packages/merifold',
-		name: '@deviltea/merifold',
-	},
-	'verdifold': {
-		directory: 'packages/verdifold',
-		name: '@deviltea/verdifold',
-	},
 	'tsconfig': {
 		directory: 'packages/tsconfig',
 		name: '@deviltea/tsconfig',
@@ -69,10 +61,6 @@ export function packageVersion(id: string) {
 
 export function assertReleaseTagAllowed(id: string, version: string): void {
 	packageEntry(id)
-	if (id === 'merifold' && version === '0.0.1')
-		fail('merifold@0.0.1 is the manual, untagged registration placeholder.')
-	if (id === 'verdifold' && version === '0.0.0')
-		fail('verdifold@0.0.0 is the manual, untagged registration placeholder.')
 	if (id === 'spec-tool' && version === '0.0.1')
 		fail('spec-tool@0.0.1 is the manual, untagged bootstrap release. Publish it manually, configure Trusted Publishing, then tag the next Spec Tool version.')
 }

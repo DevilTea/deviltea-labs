@@ -15,7 +15,7 @@ push.
 ## Trusted Publishing
 
 Trusted Publisher configuration uses owner `DevilTea`, repository
-`deviltea-labs`, workflow `publish.yml`, and no GitHub environment. Configure the Spec Tool and Verdifold Trusted Publishers after their initial registry publishes:
+`deviltea-labs`, workflow `publish.yml`, and no GitHub environment. Configure the Spec Tool Trusted Publisher after its initial registry publish:
 
 | npm package | Release identifier | Tag example |
 | --- | --- | --- |
@@ -23,9 +23,7 @@ Trusted Publisher configuration uses owner `DevilTea`, repository
 | `@deviltea/tsconfig` | `tsconfig` | `tsconfig@1.0.1` |
 | `@deviltea/vue-router-middleware` | `vue-router-middleware` | `vue-router-middleware@0.0.5` |
 | `vue-temp-var` | `vue-temp-var` | `vue-temp-var@2.0.2` |
-| `@deviltea/merifold` | `merifold` | `merifold@<version>` (after bootstrap) |
 | `@deviltea/spec-tool` | `spec-tool` | `spec-tool@0.0.2` (first normal tagged release) |
-| `@deviltea/verdifold` | `verdifold` | `verdifold@0.1.0` (first functional release) |
 
 `@deviltea/widget-core` and `@deviltea/widget-vue` moved to [`DevilTea/widget`](https://github.com/DevilTea/widget) and are no longer released from this repository.
 
@@ -63,32 +61,9 @@ automatically. The manual `0.0.1` bootstrap is intentionally **not tagged**: a
 already-existing version again. The next Spec Tool version uses the normal
 tag-driven release flow after Trusted Publishing is configured.
 
-## Merifold migration and first publish
+## Merifold and Verdifold
 
-Merifold replaces the two Tiny State Machine packages with one package and an
-optional Vue peer. Existing legacy tags and npm versions remain untouched.
-The first version and publish require separate owner authorization. Before
-using the normal tag workflow, establish the new npm package using an explicitly
-authorized first-publish procedure, verify the installed registry artifact
-(with and without Vue), and configure Trusted Publishing for the new name.
-Do not deprecate either legacy package until the new registry artifact passes
-verification. Do not create a tag for a version already manually published.
-
-## Verdifold registration placeholder
-
-The manual `@deviltea/verdifold@0.0.0` release registers the npm package name
-for Trusted Publishing. It contains only a minimal package manifest, MIT
-license and README identifying the package as a non-functional placeholder.
-Pack it from an isolated temporary directory outside the workspace, inspect
-the exact tarball, and publish it with public access using interactive npm
-authentication. Do not change the workspace package version or tag the
-placeholder. Verify the registry version and configure the Trusted Publisher
-with the settings above.
-
-The functional Verdifold package remains at `0.1.0` in the workspace.
-Complete R0.5 before authorizing the first functional release via the
-normal tag workflow and successful main CI. The registration placeholder
-does not authorize a functional release.
+`@deviltea/merifold` and `@deviltea/verdifold` moved to [`DevilTea/specdesk`](https://github.com/DevilTea/specdesk) ([`packages/merifold`](https://github.com/DevilTea/specdesk/tree/main/packages/merifold), [`packages/verdifold`](https://github.com/DevilTea/specdesk/tree/main/packages/verdifold)) and are no longer developed or released from this repository. Existing `merifold@*` tags and published npm versions remain untouched. This repository no longer publishes either package: `publish.yml` has no `merifold@*` or `verdifold@*` trigger and `scripts/release-package.ts` no longer lists them. The npm Trusted Publisher for `@deviltea/merifold` still names this repository and `publish.yml`; it is intentionally left unchanged until SpecDesk resumes publishing (see SpecDesk `docs/packages/README.md`). `@deviltea/verdifold` was never registered on npm.
 
 ## Release CI policy
 
@@ -100,11 +75,7 @@ Node 24 runs `pnpm check`: workspace build (including Docs), lint, package/Docs/
 
 A successful fast-path main run may serve as evidence for a subsequent version-only change because it validated the preceding main CI. The release tag command and publish workflow independently require successful CI evidence for the exact main commit. Missing evidence blocks publishing; it does not trigger a duplicate workspace test run.
 
-Publish builds only the target package (JSON-only packages need no build), packs once, checks the exact tarball manifest and exports, runs Publint on that tarball, and executes the target package packed consumer contract against the same bytes. Spec Tool, Merifold, Verdifold, ESLint config and tsconfig reuse their existing consumer contracts; the two Vue utilities install the packed artifact with their peers and check the public runtime entry. The verified tarball is then published through OIDC.
-
-## Optional mutation testing
-
-Mutation testing runs only through the independent manual `mutation.yml` workflow or the local `pnpm test:mutation` command. It is not part of automatic PR/main CI, manual ordinary CI dispatch, merge gates or release evidence. The Stryker configuration, 90% failure threshold, report upload and 40-minute job timeout remain unchanged. Run it for substantial behavioral-model changes, test strategy changes, and targeted reviews of surviving mutants. A successful ordinary CI run does not imply that mutation testing was performed.
+Publish builds only the target package (JSON-only packages need no build), packs once, checks the exact tarball manifest and exports, runs Publint on that tarball, and executes the target package packed consumer contract against the same bytes. Spec Tool, ESLint config and tsconfig reuse their existing consumer contracts; the two Vue utilities install the packed artifact with their peers and check the public runtime entry. The verified tarball is then published through OIDC.
 
 ## Platform compatibility
 
