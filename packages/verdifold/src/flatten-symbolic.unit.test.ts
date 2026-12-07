@@ -366,3 +366,47 @@ describe('symbolic resource and error boundaries', () => {
 		}
 	})
 })
+
+it('preserves results of short-circuited partial calls and accounts for generated branches', () => {
+	const flag = { type: 'boolean' } as const
+	const guarded: Definition = {
+		inputs: { ok: flag },
+		constraints: [{ op: 'eq', args: [{ input: 'ok' }, b(true)] }],
+		output: { type: 'number' },
+		entry: 'end',
+		nodes: { end: { kind: 'result', value: n('1.00') } },
+	}
+	const select: Definition = {
+		inputs: { ok: flag },
+		output: guarded.output,
+		defs: { guarded },
+		entry: 'choose',
+		nodes: {
+			choose: { kind: 'branch', cases: [{ condition: { op: 'eq', args: [{ input: 'ok' }, b(false)] }, then: 'no' }], fallback: 'yes' },
+			no: { kind: 'result', value: i('1') },
+			yes: { kind: 'result', value: { op: 'call', decision: 'guarded', args: { ok: { input: 'ok' } } } },
+		},
+	}
+	const original = valid({
+		inputs: select.inputs,
+		output: select.output,
+		defs: { select },
+		entry: 'out',
+		nodes: { out: { kind: 'result', value: { op: 'call', decision: 'select', args: { ok: { input: 'ok' } } } } },
+	})
+	const structure = getStructure(original)!
+	const flat = flattenSymbolic(structure, original, undefined, undefined, 3)
+	if (flat.status !== 'complete')
+		throw new Error(JSON.stringify(flat))
+	expect(Object.keys(flat.data.definition.nodes))
+		.toHaveLength(3)
+	expect(flattenSymbolic(structure, original, undefined, undefined, 2))
+		.toEqual({ status: 'incomplete', reason: 'Symbolic candidate size or node limit exceeded' })
+	for (const ok of [false, true]) {
+		const inputs = { ok: b(ok) }
+		for (const data of [original, flat.data]) {
+			expect(evaluate(data, inputs))
+				.toMatchObject({ success: true, output: ok ? n('1.00') : i('1') })
+		}
+	}
+})

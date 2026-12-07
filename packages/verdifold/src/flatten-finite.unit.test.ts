@@ -185,3 +185,54 @@ describe('finite flatten replay admission', () => {
 			.toEqual({ out0: [0, 1, 2], out1: [0, 1, 3], entry: [0, 1, 2, 3] })
 	})
 })
+
+describe('finite materialization and fault boundaries', () => {
+	it('enforces inclusive candidate and provenance size and node limits', () => {
+		const original = valid(graph())
+		const structure = getStructure(original)!
+		const flat = flattenFinite(structure, original)
+		if (flat.status !== 'complete')
+			throw new Error(JSON.stringify(flat))
+		const size = JSON.stringify(flat.data.definition).length + JSON.stringify(flat.provenance).length
+		expect(flattenFinite(structure, original, undefined, size, 3))
+			.toMatchObject({ status: 'complete' })
+		expect(flattenFinite(structure, original, undefined, size - 1, 3))
+			.toEqual({ status: 'incomplete', reason: 'Flattened candidate size exceeded' })
+		expect(flattenFinite(structure, original, undefined, size, 2))
+			.toEqual({ status: 'incomplete', reason: 'Flattened candidate node limit exceeded' })
+		const constant = valid({ inputs: {}, output: bool, entry: 'end', nodes: { end: { kind: 'result', value: b(true) } } })
+		expect(flattenFinite(getStructure(constant)!, constant, undefined, undefined, 1))
+			.toMatchObject({ status: 'complete' })
+		expect(flattenFinite(getStructure(constant)!, constant, undefined, undefined, 0))
+			.toEqual({ status: 'incomplete', reason: 'Flattened candidate node limit exceeded' })
+	})
+	it('does not admit an inconclusive proof or mask unexpected invariant faults', () => {
+		const original = valid(graph())
+		const structure = getStructure(original)!
+		const proof = vi.spyOn(transformation, 'verifyTransformationCandidate')
+		try {
+			for (const result of [
+				{ status: 'incomplete', reason: 'unknown equivalence' },
+				{ status: 'proof-failed', reason: 'different semantics' },
+			] as const) {
+				proof.mockReturnValue(result)
+				expect(flattenFinite(structure, original))
+					.toEqual(result)
+			}
+			proof.mockImplementation(() => {
+				throw new RangeError('stack exhaustion')
+			})
+			expect(flattenFinite(structure, original))
+				.toEqual({ status: 'incomplete', reason: 'stack exhaustion' })
+			const fault = new Error('unexpected proof fault')
+			proof.mockImplementation(() => {
+				throw fault
+			})
+			expect(() => flattenFinite(structure, original))
+				.toThrow(fault)
+		}
+		finally {
+			proof.mockRestore()
+		}
+	})
+})
