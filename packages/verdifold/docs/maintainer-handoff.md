@@ -120,3 +120,26 @@ The last full mutation result before transformations (28cd24b) was 88.13%,
 below the unchanged 90% threshold. Targeted proof/comparison tests at c3fb27e
 raised the same 717-mutant subset from 82.57% to 92.33%. Neither a historical
 R0 passing score nor the scoped result establishes current release readiness.
+
+## R0.5 merge evidence (2026-12-07)
+
+At 206a606, the full workspace check passed 803 tests across 60 files
+(95.95% branch coverage). The exact packed package passed Node 24.20.0,
+Node 22.22.1, TypeScript consumer contracts, and Chrome for Testing
+153.0.8010.12. The full browser bundle was 70,249 bytes (22,054 gzip).
+
+The unchanged 90% mutation threshold was reached by an incremental
+full-source run at b9f78c6: 4,820 killed, 49 timed out, 500 survived,
+41 uncovered and 14 errors (5,424 mutants total). Its predecessor's
+fresh full run at 2ad4cf1 scored 86.32%. Scoped theory and analysis
+at 469e183 scored 90.14%; scoped transformations at 1b04999 scored
+84.15%. These results do not establish a fresh full pass on 206a606.
+The latest fresh run has not completed: concurrent dry runs timed out
+on the largest SpecDesk fixture, and the isolated invocation failed
+before mutation execution due to an invalid CLI argument.
+
+The owner authorized merging R0.5 before the fresh mutation gate was
+complete. This does not change the release threshold or authorize an
+npm publication. Run the documented full mutation command without
+incremental mode on the merged source before treating 0.1.0 as
+release-ready; retain the results and investigate meaningful survivors.
