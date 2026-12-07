@@ -1,4 +1,5 @@
-import type { Definition, Literal } from './types'
+import type { Definition, Literal, Predicate } from './types'
+import fc from 'fast-check'
 import { describe, expect, it, vi } from 'vitest'
 import { getStructure } from './definition'
 import { EvaluationBudget } from './finite-inputs'
@@ -410,3 +411,71 @@ it('preserves results of short-circuited partial calls and accounts for generate
 		}
 	}
 })
+
+it('matches an independent priority-table oracle for generated composed exact-output graphs', () => {
+	const domain = { type: 'boolean' } as const
+	const numeric = { type: 'number' } as const
+	const inputs = { x: domain, y: domain }
+	const conditionNames = ['x', 'y', 'not-x', 'x-and-y', 'x-or-y', 'true', 'false'] as const
+	const values = [i('1'), n('1.0'), n('1.00'), n('-0.0'), i('0'), n('2.5')]
+	const equalTrue = (input: string): Predicate => ({ op: 'eq', args: [{ input }, b(true)] })
+	const conditions: Record<typeof conditionNames[number], Predicate> = {
+		'x': equalTrue('x'),
+		'y': { op: 'in', args: [{ input: 'y' }, [b(true)]] },
+		'not-x': { op: 'not', args: [equalTrue('x')] },
+		'x-and-y': { op: 'all', args: [equalTrue('x'), equalTrue('y')] },
+		'x-or-y': { op: 'any', args: [equalTrue('x'), equalTrue('y')] },
+		'true': { op: 'all', args: [] },
+		'false': { op: 'any', args: [] },
+	}
+	const evaluateCondition = (condition: typeof conditionNames[number], x: boolean, y: boolean): boolean => {
+		switch (condition) {
+			case 'x': return x
+			case 'y': return y
+			case 'not-x': return !x
+			case 'x-and-y': return x && y
+			case 'x-or-y': return x || y
+			case 'true': return true
+			case 'false': return false
+		}
+	}
+	const rules = fc.array(fc.record({
+		condition: fc.constantFrom(...conditionNames),
+		output: fc.integer({ min: 0, max: values.length - 1 }),
+	}), { minLength: 1, maxLength: 2 })
+	fc.assert(fc.property(rules, fc.integer({ min: 0, max: values.length - 1 }), (rules, fallback) => {
+		const child: Definition = {
+			inputs,
+			output: numeric,
+			entry: 'choose',
+			nodes: {
+				choose: { kind: 'branch', cases: rules.map(rule => ({ condition: conditions[rule.condition], then: `out${rule.output}` })), fallback: `out${fallback}` },
+				...Object.fromEntries(values.map((value, index) => [`out${index}`, { kind: 'result', value }])),
+			},
+		}
+		const source: Definition = {
+			inputs,
+			output: { type: 'record', fields: { first: numeric, second: numeric } },
+			defs: { child },
+			entry: 'out',
+			nodes: { out: { kind: 'result', value: { record: {
+				first: { op: 'call', decision: 'child', args: { x: { input: 'x' }, y: { input: 'y' } } },
+				second: { op: 'call', decision: 'child', args: { x: { input: 'y' }, y: { input: 'x' } } },
+			} } } },
+		}
+		const original = valid(source)
+		const flat = flattenSymbolic(getStructure(original)!, original)
+		if (flat.status !== 'complete')
+			throw new Error(JSON.stringify(flat))
+		const expected = (x: boolean, y: boolean) => values[rules.find(rule => evaluateCondition(rule.condition, x, y))?.output ?? fallback]
+		for (const x of [false, true]) {
+			for (const y of [false, true]) {
+				const output = { type: 'record', fields: { first: expected(x, y), second: expected(y, x) } }
+				for (const data of [original, flat.data]) {
+					expect(evaluate(data, { x: b(x), y: b(y) }))
+						.toMatchObject({ success: true, output })
+				}
+			}
+		}
+	}), { numRuns: 16, seed: 20261207 })
+}, 30000)
