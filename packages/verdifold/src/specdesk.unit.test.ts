@@ -70,39 +70,29 @@ describe('specDesk consumer baseline at 66cb012d', () => {
 			const graph = validated(definition)
 			expect(raw.length)
 				.toBe(filename === 'git-failure' ? 22 : 204)
-			for (const row of raw) {
-				const expected: RuntimeValue = { type: 'record', fields: Object.fromEntries([...row.hits, row.infeasible].map((value, i) => [names[i]!, b(value)])) }
-				expect(evaluate(graph, row.inputs))
-					.toMatchObject({ success: true, output: expected })
+			const assertMatchesOracle = (candidate: typeof graph) => {
+				for (const row of raw) {
+					const expected: RuntimeValue = { type: 'record', fields: Object.fromEntries([...row.hits, row.infeasible].map((value, i) => [names[i]!, b(value)])) }
+					const actual = evaluate(candidate, row.inputs)
+					expect(actual.success)
+						.toBe(true)
+					if (actual.success) {
+						expect(actual.output)
+							.toEqual(expected)
+					}
+				}
 			}
+			assertMatchesOracle(graph)
 			const flat = flattenDefinition(graph)
 			if (flat.status !== 'complete')
 				throw new Error(JSON.stringify(flat))
-			for (const row of raw) {
-				const expected = evaluate(graph, row.inputs)
-				const actual = evaluate(flat.data, row.inputs)
-				expect(actual.success)
-					.toBe(true)
-				if (expected.success && actual.success) {
-					expect(actual.output)
-						.toEqual(expected.output)
-				}
-			}
+			assertMatchesOracle(flat.data)
 			const optimized = optimizeDefinition(flat.data)
 			if (optimized.status !== 'complete')
 				throw new Error(JSON.stringify(optimized))
 			expect(optimized.stats.afterNodes)
 				.toBeLessThanOrEqual(optimized.stats.beforeNodes)
-			for (const row of raw) {
-				const expected = evaluate(graph, row.inputs)
-				const actual = evaluate(optimized.data, row.inputs)
-				expect(actual.success)
-					.toBe(true)
-				if (expected.success && actual.success) {
-					expect(actual.output)
-						.toEqual(expected.output)
-				}
-			}
+			assertMatchesOracle(optimized.data)
 			const reordered = validated({ ...definition, inputs: Object.fromEntries(Object.entries(inputs)
 				.reverse()) })
 			expect(compareDefinitions(graph, reordered))
