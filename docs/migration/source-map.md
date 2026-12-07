@@ -14,5 +14,5 @@ are deliberately not imported because version names collide across packages.
 
 Imported history was merged without squashing. An ordinary follow-up commit
 moves tiny-state-machine packages and docs from their initial import path to
-their final workspace locations. New releases use package-prefixed tags such
+their final workspace locations. Those packages later became `@deviltea/merifold`, which moved with its imported history to [`DevilTea/specdesk`](https://github.com/DevilTea/specdesk/tree/main/packages/merifold) from source commit `1cf5f8c9396902b2f22cf5549829fb602b46171c`. New releases use package-prefixed tags such
 as `eslint-config@9.0.1`.

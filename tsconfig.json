@@ -1,8 +1,5 @@
 {
-	"extends": [
-		"./docs/site/tsconfig.json",
-		"./packages/merifold/tsconfig.json"
-	],
+	"extends": "./docs/site/tsconfig.json",
 	"references": [
 		{
 			"path": "./tsconfig.scripts.json"

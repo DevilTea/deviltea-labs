@@ -2,8 +2,8 @@
 
 DevilTea Labs is the monorepo for maintained DevilTea packages. Each package
 keeps its own npm identity while sharing workspace tooling,
-continuous integration, and release orchestration. The FSM Core and Vue Adapter
-share one lockstep release version; other packages are independently versioned.
+continuous integration, and release orchestration. Packages are independently
+versioned.
 
 Package documentation is available at
 [deviltea.github.io/deviltea-labs](https://deviltea.github.io/deviltea-labs/).
@@ -14,8 +14,9 @@ Package documentation is available at
 | `@deviltea/tsconfig` | [`packages/tsconfig`](packages/tsconfig) |
 | `@deviltea/vue-router-middleware` | [`packages/vue-router-middleware`](packages/vue-router-middleware) |
 | `vue-temp-var` | [`packages/vue-temp-var`](packages/vue-temp-var) |
-| `@deviltea/merifold` | [`packages/merifold`](packages/merifold) |
 | `@deviltea/spec-tool` | [`packages/spec-tool`](packages/spec-tool) |
+
+`@deviltea/merifold` and `@deviltea/verdifold` moved to [`DevilTea/specdesk`](https://github.com/DevilTea/specdesk) ([`packages/merifold`](https://github.com/DevilTea/specdesk/tree/main/packages/merifold), [`packages/verdifold`](https://github.com/DevilTea/specdesk/tree/main/packages/verdifold)) and are no longer developed or released from this repository.
 
 ## Agent Skills
 
@@ -54,8 +55,6 @@ pnpm release <package> <patch|minor|major|prerelease|version>  # bump and open t
 # wait for the pull request to merge, then:
 pnpm release:tag <package>                                     # push the tag and publish
 ```
-
-Merifold is released as one package; Vue is available at `@deviltea/merifold/vue`. See the first-publish procedure before creating a Merifold release tag.
 
 See [`docs/migration/release-cutover.md`](docs/migration/release-cutover.md)
 for the full procedure.

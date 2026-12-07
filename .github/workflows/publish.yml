@@ -7,8 +7,6 @@ on:
       - 'tsconfig@*'
       - 'vue-router-middleware@*'
       - 'vue-temp-var@*'
-      - 'merifold@*'
-      - 'verdifold@*'
       - 'spec-tool@*'
 
 permissions:

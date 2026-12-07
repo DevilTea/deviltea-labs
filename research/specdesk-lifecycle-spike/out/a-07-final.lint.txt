@@ -1,2 +1,0 @@
-single-exit  changeSet/defs/mergeAttempt/fetching  只能經由 fetched 離開 → syncing
-single-exit  changeSet/defs/mergeAttempt/committing  只能經由 committed 離開 → pushing

@@ -1,11 +1,9 @@
 import Vue from 'unplugin-vue/vite'
-import { configDefaults, defineConfig } from 'vitest/config'
+import { defineConfig } from 'vitest/config'
 
 export default defineConfig({
 	plugins: [Vue()],
 	test: {
-		// Package-local mutation sandboxes contain copied and instrumented tests.
-		exclude: [...configDefaults.exclude, '**/.stryker-tmp/**'],
 		include: [
 			'packages/**/src/**/*.unit.test.ts',
 			'scripts/**/*.unit.test.ts',
@@ -18,15 +16,12 @@ export default defineConfig({
 			include: [
 				'packages/spec-tool/src/**/*.ts',
 				'packages/eslint-config/src/**/*.ts',
-				'packages/merifold/src/**/*.ts',
-				'packages/verdifold/src/**/*.ts',
 				'packages/vue-router-middleware/src/**/*.ts',
 				'packages/vue-temp-var/src/**/*.ts',
 				'packages/vue-temp-var/src/**/*.vue',
 			],
 			exclude: [
 				'**/*.unit.test.ts',
-				'**/.stryker-tmp/**',
 				'**/dist/**',
 				'packages/tsconfig/**',
 			],

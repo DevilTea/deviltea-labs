@@ -15,6 +15,8 @@ README files are the canonical documentation and are rendered here directly.
   middleware for Vue Router guards.
 - [`vue-temp-var`](./vue-temp-var) — temporary template variables with Vue type
   inference.
-- [`@deviltea/merifold`](./merifold) — composable finite behavioral specifications, verification, runtime, and optional Vue adapter.
 - [`@deviltea/spec-tool`](./spec-tool) — Git-native engineering specification
   maintenance and collaboration tool.
+
+`@deviltea/merifold` moved to
+[`DevilTea/specdesk`](https://github.com/DevilTea/specdesk/tree/main/packages/merifold).
